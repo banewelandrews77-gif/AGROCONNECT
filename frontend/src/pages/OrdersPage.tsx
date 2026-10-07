@@ -111,7 +111,7 @@ export const OrdersPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
                         order.payment_status === 'SUCCESSFUL'
@@ -122,16 +122,36 @@ export const OrdersPage: React.FC = () => {
                       Payment: {order.payment_status}
                     </span>
 
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
-                      Status: {order.order_status}
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                        order.order_status === 'DELIVERED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : order.order_status === 'OUT_FOR_DELIVERY'
+                          ? 'bg-purple-100 text-purple-800 animate-pulse'
+                          : order.order_status === 'PROCESSING' || order.order_status === 'READY_FOR_DELIVERY'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-blue-100 text-blue-800'
+                      }`}
+                    >
+                      {order.order_status === 'CONFIRMED'
+                        ? 'Order Accepted'
+                        : order.order_status === 'PROCESSING'
+                        ? 'Packing at Farm'
+                        : order.order_status === 'READY_FOR_DELIVERY'
+                        ? 'Ready for Dispatch'
+                        : order.order_status === 'OUT_FOR_DELIVERY'
+                        ? 'Courier En Route'
+                        : order.order_status === 'DELIVERED'
+                        ? 'Delivered'
+                        : order.order_status}
                     </span>
 
                     <button
                       onClick={() => navigate('/deliveries')}
-                      className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors"
                     >
                       <Truck className="w-3.5 h-3.5" />
-                      Track
+                      Live Map Track
                     </button>
                   </div>
                 </div>

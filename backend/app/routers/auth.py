@@ -17,6 +17,13 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=Token)
 def register(user_in: UserRegister, request: Request, db: Session = Depends(get_db)):
+    # Prevent unauthorized privilege escalation
+    if user_in.role == "admin" or user_in.role not in ["buyer", "farmer", "delivery_agent"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System Administrator accounts cannot be self-registered publicly. Administrators must log in using system master credentials."
+        )
+
     # Validate existing email
     existing_user = db.query(User).filter(User.email == user_in.email).first()
     if existing_user:

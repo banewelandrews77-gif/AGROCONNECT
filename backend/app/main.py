@@ -23,6 +23,36 @@ from app.routers import (
 # Auto-create database tables
 Base.metadata.create_all(bind=engine)
 
+def init_system_admin():
+    from app.database import SessionLocal
+    from app.models.user import User
+    from app.services.auth import get_password_hash
+    db = SessionLocal()
+    try:
+        admin_user = db.query(User).filter(
+            (User.email == "admin@agroconnect.com") | (User.role == "admin")
+        ).first()
+        if not admin_user:
+            master_admin = User(
+                email="admin@agroconnect.com",
+                hashed_password=get_password_hash("admin123"),
+                full_name="System Administrator",
+                phone_number="+233240000000",
+                role="admin",
+                location="Takoradi, Western Region",
+                is_active=True
+            )
+            db.add(master_admin)
+            db.commit()
+            print("System Administrator account bootstrapped: admin@agroconnect.com / admin123")
+    except Exception as e:
+        db.rollback()
+        print(f"Error bootstrapping system admin: {e}")
+    finally:
+        db.close()
+
+init_system_admin()
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,

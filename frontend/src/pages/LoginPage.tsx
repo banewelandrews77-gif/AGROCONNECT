@@ -18,9 +18,12 @@ export const LoginPage: React.FC = () => {
     setIsSubmitting(true);
 
     try {
-      await login(email, password);
-      // Let context update and redirect
-      navigate('/');
+      const loggedInUser = await login(email, password);
+      // Route intelligently based on role
+      if (loggedInUser.role === 'admin') navigate('/admin');
+      else if (loggedInUser.role === 'farmer') navigate('/farmer');
+      else if (loggedInUser.role === 'delivery_agent') navigate('/deliveries');
+      else navigate('/');
     } catch (err: any) {
       setErrorMsg(err.message || 'Invalid email or password.');
     } finally {
@@ -84,6 +87,11 @@ export const LoginPage: React.FC = () => {
             {isSubmitting ? 'Signing in...' : 'Sign In'}
             <ArrowRight className="w-4 h-4" />
           </button>
+
+          {/* Secure Admin Note */}
+          <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-slate-600 text-xs">
+            <span className="font-bold text-slate-800">Master Admin:</span> For defense & administration, log in with <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[11px] text-slate-800">admin@agroconnect.com</code> / <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[11px] text-slate-800">admin123</code>.
+          </div>
 
           <p className="text-center text-xs text-slate-500 pt-3 border-t border-slate-100">
             Don't have an account yet?{' '}

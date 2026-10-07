@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Sprout, ShoppingCart, Truck, ShieldCheck, UserPlus, AlertCircle, ArrowRight } from 'lucide-react';
+import { Sprout, ShoppingCart, Truck, UserPlus, AlertCircle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { UserRole } from '../types';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -13,7 +12,7 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('buyer');
+  const [role, setRole] = useState<'buyer' | 'farmer' | 'delivery_agent'>('buyer');
   const [location, setLocation] = useState('Takoradi, Western Region');
 
   // Farmer-specific fields
@@ -53,7 +52,6 @@ export const RegisterPage: React.FC = () => {
       // Redirect according to role
       if (role === 'farmer') navigate('/farmer');
       else if (role === 'delivery_agent') navigate('/deliveries');
-      else if (role === 'admin') navigate('/admin');
       else navigate('/');
     } catch (err: any) {
       setErrorMsg(err.message || 'Registration failed. Please check your details.');
@@ -92,7 +90,7 @@ export const RegisterPage: React.FC = () => {
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
               Select Your Role on the Platform
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setRole('buyer')}
@@ -103,7 +101,7 @@ export const RegisterPage: React.FC = () => {
                 }`}
               >
                 <ShoppingCart className="w-5 h-5 text-emerald-600" />
-                <span className="text-xs">Buyer</span>
+                <span className="text-xs font-medium">Buyer</span>
               </button>
 
               <button
@@ -116,7 +114,7 @@ export const RegisterPage: React.FC = () => {
                 }`}
               >
                 <Sprout className="w-5 h-5 text-emerald-600" />
-                <span className="text-xs">Farmer</span>
+                <span className="text-xs font-medium">Farmer</span>
               </button>
 
               <button
@@ -129,20 +127,7 @@ export const RegisterPage: React.FC = () => {
                 }`}
               >
                 <Truck className="w-5 h-5 text-emerald-600" />
-                <span className="text-xs">Delivery</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRole('admin')}
-                className={`p-3 rounded-2xl border text-center transition-all flex flex-col items-center gap-1.5 ${
-                  role === 'admin'
-                    ? 'border-purple-600 bg-purple-50 text-purple-900 font-bold shadow-xs'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <ShieldCheck className="w-5 h-5 text-purple-600" />
-                <span className="text-xs">Admin</span>
+                <span className="text-xs font-medium">Delivery</span>
               </button>
             </div>
           </div>

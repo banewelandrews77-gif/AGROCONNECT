@@ -48,3 +48,16 @@ def test_get_me_authenticated(client, buyer_token, test_users):
     response = client.get("/api/auth/me", headers=headers)
     assert response.status_code == 200
     assert response.json()["email"] == test_users["buyer"].email
+
+def test_public_admin_registration_forbidden(client):
+    payload = {
+        "full_name": "Intruder User",
+        "email": "intruder@agroconnect.com",
+        "password": "hackerPassword123",
+        "role": "admin",
+        "location": "Takoradi"
+    }
+    response = client.post("/api/auth/register", json=payload)
+    assert response.status_code == 403
+    assert "Administrator" in response.json()["detail"]
+

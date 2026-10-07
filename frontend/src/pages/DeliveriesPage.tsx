@@ -22,6 +22,9 @@ export const DeliveriesPage: React.FC = () => {
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+
   const fetchDeliveries = async () => {
     setIsLoading(true);
     try {
@@ -39,18 +42,33 @@ export const DeliveriesPage: React.FC = () => {
 
   useEffect(() => {
     fetchDeliveries();
+
+    // Auto-polling every 4 seconds so buyers and agents see live updates without page refresh
+    const pollTimer = setInterval(() => {
+      apiRequest<Delivery[]>('/deliveries')
+        .then((data) => {
+          setDeliveries(data);
+          setSelectedDelivery((current) => {
+            if (!current) return data[0] || null;
+            return data.find((d) => d.id === current.id) || current;
+          });
+        })
+        .catch(() => {});
+    }, 4000);
+
+    return () => clearInterval(pollTimer);
   }, []);
 
   const handleUpdateStatus = async (deliveryId: number, nextStatus: string) => {
-    // Generate realistic simulated coordinates within Takoradi area
+    // Realistic Takoradi area coordinates
     const coordsMap: Record<string, { lat: number; lng: number; name: string }> = {
-      ACCEPTED: { lat: 4.895, lng: -1.758, name: 'Farmer Warehouse Hub' },
-      PICKED_UP: { lat: 4.901, lng: -1.765, name: 'Produce Picked Up & Inspected' },
-      IN_TRANSIT: { lat: 4.908, lng: -1.775, name: 'En Route on Western Highway' },
-      DELIVERED: { lat: 4.912, lng: -1.782, name: 'Delivered at Buyer Destination' }
+      ACCEPTED: { lat: 4.8872, lng: -1.7745, name: 'Mpohor Farm Gate (Assigned & Accepted)' },
+      PICKED_UP: { lat: 4.8910, lng: -1.7680, name: 'Agona Nkwanta Dispatch Gate (Produce Picked Up)' },
+      IN_TRANSIT: { lat: 4.8985, lng: -1.7630, name: 'En Route on Sekondi-Takoradi Highway' },
+      DELIVERED: { lat: 4.9125, lng: -1.7725, name: 'Delivered at Takoradi Technical University Destination' }
     };
 
-    const coord = coordsMap[nextStatus] || { lat: 4.9, lng: -1.77, name: nextStatus };
+    const coord = coordsMap[nextStatus] || { lat: 4.9016, lng: -1.7831, name: nextStatus };
 
     try {
       const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
@@ -69,6 +87,84 @@ export const DeliveriesPage: React.FC = () => {
     } catch (err: any) {
       alert(err.message || 'Status update failed');
     }
+  };
+
+  // Broadcast real physical device GPS from HTML5 Geolocation API
+  const handleBroadcastDeviceGps = async (deliveryId: number) => {
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported by your browser.');
+      return;
+    }
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              status: selectedDelivery?.status || 'IN_TRANSIT',
+              current_lat: lat,
+              current_lng: lng,
+              location_name: 'Live Device GPS Fix (Agent Device)',
+              notes: `Agent broadcasted physical device coordinates`
+            })
+          });
+          setSelectedDelivery(updated);
+          fetchDeliveries();
+          alert(`Live GPS broadcasted: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+        } catch (err: any) {
+          alert(err.message || 'Failed to record device coordinates');
+        } finally {
+          setIsLocating(false);
+        }
+      },
+      (err) => {
+        setIsLocating(false);
+        alert(`Could not acquire device GPS: ${err.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  // Automated live simulation along actual Takoradi road coordinates for academic defense presentation
+  const handleSimulateLiveDrive = async (deliveryId: number) => {
+    if (isSimulating) return;
+    setIsSimulating(true);
+
+    const takoradiWaypoints = [
+      { lat: 4.8872, lng: -1.7745, status: 'ACCEPTED', name: 'Mpohor Farm Gate (Loading Fresh Produce)' },
+      { lat: 4.8910, lng: -1.7680, status: 'PICKED_UP', name: 'Agona Nkwanta Checkpoint (Produce Picked Up)' },
+      { lat: 4.8985, lng: -1.7630, status: 'IN_TRANSIT', name: 'Sekondi-Takoradi Highway Expressway' },
+      { lat: 4.8936, lng: -1.7583, status: 'IN_TRANSIT', name: 'Takoradi Market Circle Roundabout' },
+      { lat: 4.9080, lng: -1.7690, status: 'IN_TRANSIT', name: 'Effia Nkwanta Regional Hospital Bypass' },
+      { lat: 4.9125, lng: -1.7725, status: 'DELIVERED', name: 'Takoradi Technical University Main Campus (Buyer Doorstep)' }
+    ];
+
+    for (let i = 0; i < takoradiWaypoints.length; i++) {
+      const wp = takoradiWaypoints[i];
+      try {
+        const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            status: wp.status,
+            current_lat: wp.lat,
+            current_lng: wp.lng,
+            location_name: wp.name,
+            notes: `Live waypoint: ${wp.name}`
+          })
+        });
+        setSelectedDelivery(updated);
+      } catch (err) {
+        console.error('Simulation step error:', err);
+      }
+      if (i < takoradiWaypoints.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2400));
+      }
+    }
+    fetchDeliveries();
+    setIsSimulating(false);
   };
 
   return (
@@ -194,11 +290,20 @@ export const DeliveriesPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Next Action Trigger for Delivery Agent */}
+                {/* Action Trigger for Delivery Agent */}
                 {user?.role === 'delivery_agent' || user?.role === 'admin' ? (
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-2">
-                    <span className="text-xs font-bold text-slate-700 block">Agent Action: Advance Milestone</span>
-                    <div className="flex flex-wrap gap-2">
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        Dispatch Operations & Live Telemetry
+                      </span>
+                      <span className="text-[10px] text-slate-500 font-mono">
+                        PRD Sections 12 & 13 • OpenStreetMap GPS
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Step-by-step advance */}
                       {STATUS_STEPS.map((step, idx) => {
                         const currentIdx = STATUS_STEPS.indexOf(selectedDelivery.status);
                         if (idx !== currentIdx + 1) return null;
@@ -207,21 +312,53 @@ export const DeliveriesPage: React.FC = () => {
                           <button
                             key={step}
                             onClick={() => handleUpdateStatus(selectedDelivery.id, step)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             Advance to {step}
                           </button>
                         );
                       })}
+
+                      {/* Real Physical Device GPS Button */}
+                      <button
+                        type="button"
+                        onClick={() => handleBroadcastDeviceGps(selectedDelivery.id)}
+                        disabled={isLocating}
+                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors disabled:bg-blue-300"
+                        title="Acquire coordinates from your actual phone/laptop browser GPS"
+                      >
+                        <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
+                        {isLocating ? 'Acquiring GPS...' : 'Broadcast My Real Device GPS'}
+                      </button>
+
+                      {/* Simulated Live Drive Along Takoradi Waypoints */}
+                      <button
+                        type="button"
+                        onClick={() => handleSimulateLiveDrive(selectedDelivery.id)}
+                        disabled={isSimulating}
+                        className="bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors disabled:bg-slate-600"
+                        title="Demonstrate live GPS transit from Mpohor Farm Gate to TTU Campus"
+                      >
+                        <Truck className={`w-3.5 h-3.5 ${isSimulating ? 'animate-bounce' : ''}`} />
+                        {isSimulating ? 'Driving Along Takoradi Roads...' : 'Simulate Live Drive (Takoradi)'}
+                      </button>
+
                       {selectedDelivery.status === 'DELIVERED' && (
-                        <span className="text-xs text-emerald-700 font-semibold flex items-center gap-1 py-1">
-                          <CheckCircle2 className="w-4 h-4" /> Delivery complete and signed for.
+                        <span className="text-xs text-emerald-700 font-bold flex items-center gap-1 py-1">
+                          <CheckCircle2 className="w-4 h-4" /> Package Delivered & Signed for.
                         </span>
                       )}
                     </div>
                   </div>
-                ) : null}
+                ) : (
+                  <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 text-blue-900 text-xs flex items-center gap-2">
+                    <Navigation className="w-4 h-4 text-blue-600 shrink-0 animate-pulse" />
+                    <span>
+                      <strong>Live Tracking Active:</strong> Your dispatch courier's GPS location is streaming live on OpenStreetMap above.
+                    </span>
+                  </div>
+                )}
 
                 {/* Location Waypoints & Simulated GPS Map View (PRD Section 13) */}
                 <div className="space-y-3">

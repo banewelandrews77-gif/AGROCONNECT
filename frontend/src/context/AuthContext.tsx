@@ -5,8 +5,8 @@ import { apiRequest } from '../api';
 interface AuthContextType {
   user: User | null;
   token: string | null;
-  login: (email: string, password: string) => Promise<void>;
-  register: (userData: any) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
+  register: (userData: any) => Promise<User>;
   logout: () => void;
   isLoading: boolean;
 }
@@ -34,7 +34,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fetchMe();
   }, [token]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<User> => {
     const data = await apiRequest<{ access_token: string; user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password })
@@ -42,9 +42,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('agroconnect_token', data.access_token);
     setToken(data.access_token);
     setUser(data.user);
+    return data.user;
   };
 
-  const register = async (userData: any) => {
+  const register = async (userData: any): Promise<User> => {
     const data = await apiRequest<{ access_token: string; user: User }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(userData)
@@ -52,6 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('agroconnect_token', data.access_token);
     setToken(data.access_token);
     setUser(data.user);
+    return data.user;
   };
 
   const logout = () => {
