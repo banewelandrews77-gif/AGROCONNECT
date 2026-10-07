@@ -26,18 +26,17 @@ def test_order_creation_and_inventory_deduction(client, buyer_token, test_users)
 
 def test_paystack_payment_split_initialization(client, buyer_token, test_users):
     headers = {"Authorization": f"Bearer {buyer_token}"}
-    
-    # Fetch user's latest order or place one if needed
-    orders_resp = client.get("/api/orders", headers=headers)
-    orders = orders_resp.json()
-    if not orders:
-        client.post("/api/cart/items", json={"product_id": test_users["product"].id, "quantity": 1.0}, headers=headers)
-        res_ord = client.post("/api/orders", json={
-            "delivery_address": "Harbour Road", "delivery_city": "Takoradi", "contact_phone": "0241000005"
-        }, headers=headers)
-        orders = [res_ord.json()]
+    prod = test_users["product"]
+    prod.quantity = 100.0
+    prod.availability_status = "available"
 
-    order_id = orders[0]["id"]
+    # Add to cart and create order
+    client.post("/api/cart/items", json={"product_id": prod.id, "quantity": 1.0}, headers=headers)
+    res_ord = client.post("/api/orders", json={
+        "delivery_address": "Harbour Road", "delivery_city": "Takoradi", "contact_phone": "0241000005"
+    }, headers=headers)
+    assert res_ord.status_code == 201
+    order_id = res_ord.json()["id"]
 
     # Initialize Paystack checkout session
     init_payload = {
@@ -59,18 +58,20 @@ def test_paystack_payment_split_initialization(client, buyer_token, test_users):
 
 def test_paystack_server_verification(client, buyer_token, test_users):
     headers = {"Authorization": f"Bearer {buyer_token}"}
-    
-    orders_resp = client.get("/api/orders", headers=headers)
-    orders = orders_resp.json()
-    if not orders:
-        client.post("/api/cart/items", json={"product_id": test_users["product"].id, "quantity": 1.0}, headers=headers)
-        orders = [client.post("/api/orders", json={
-            "delivery_address": "Harbour Road", "delivery_city": "Takoradi", "contact_phone": "0241000005"
-        }, headers=headers).json()]
-    order = orders[0]
+    prod = test_users["product"]
+    prod.quantity = 100.0
+    prod.availability_status = "available"
+
+    client.post("/api/cart/items", json={"product_id": prod.id, "quantity": 1.0}, headers=headers)
+    res_ord = client.post("/api/orders", json={
+        "delivery_address": "Harbour Road", "delivery_city": "Takoradi", "contact_phone": "0241000005"
+    }, headers=headers)
+    assert res_ord.status_code == 201
+    order_id = res_ord.json()["id"]
 
     # Initialize to get reference
-    res = client.post("/api/payments/initialize", json={"order_id": order["id"]}, headers=headers)
+    res = client.post("/api/payments/initialize", json={"order_id": order_id}, headers=headers)
+    assert res.status_code == 200
     ref = res.json()["reference"]
 
     # Verify transaction server-side (PRD FR-PAY-02)

@@ -27,3 +27,26 @@ export async function apiRequest<T>(url: string, options: RequestInit = {}): Pro
 
   return response.json();
 }
+
+export async function uploadProductImage(file: File): Promise<string> {
+  const token = localStorage.getItem('agroconnect_token');
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`${API_BASE}/products/upload-image`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: formData
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    const message = errorData.detail || `Upload failed with status ${response.status}`;
+    throw new Error(message);
+  }
+
+  const data = await response.json();
+  return data.url;
+}

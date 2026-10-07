@@ -10,6 +10,8 @@ test_agroconnect.db
 .pytest_cache/
 uploads/*
 !uploads/.gitkeep
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # Node
 node_modules/

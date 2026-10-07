@@ -58,3 +58,16 @@ def test_cart_operations_and_stock_validation(client, buyer_token, test_users):
     res3 = client.post("/api/cart/items", json={"product_id": prod.id, "quantity": 999.0}, headers=headers)
     assert res3.status_code == 400
     assert "available in stock" in res3.json()["detail"].lower()
+
+def test_upload_product_image_from_device(client):
+    import io
+    fake_image = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb\x00C\x00")
+    response = client.post(
+        "/api/products/upload-image",
+        files={"file": ("garden_eggs.jpg", fake_image, "image/jpeg")}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert "url" in data
+    assert data["url"].startswith("/uploads/")
+

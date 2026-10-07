@@ -176,10 +176,29 @@ def delete_product(
 
 @router.post("/upload-image")
 async def upload_image(file: UploadFile = File(...)):
-    filename = f"{uuid.uuid4().hex}_{file.filename}"
+    """
+    Accepts direct image uploads from devices (mobile camera or gallery / desktop)
+    """
+    allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp"}
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    
+    # Check mime type or extension
+    if ext not in allowed_exts and not (file.content_type and file.content_type.startswith("image/")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image format. Allowed formats: JPG, PNG, WebP, GIF, AVIF."
+        )
+
+    safe_basename = os.path.basename(file.filename or f"produce{ext or '.jpg'}").replace(" ", "_")
+    filename = f"{uuid.uuid4().hex}_{safe_basename}"
+    
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     filepath = os.path.join(settings.UPLOAD_DIR, filename)
 
-    with open(filepath, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    try:
+        with open(filepath, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save image: {str(e)}")
 
     return {"url": f"/uploads/{filename}"}
