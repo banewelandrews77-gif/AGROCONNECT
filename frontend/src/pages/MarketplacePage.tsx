@@ -192,11 +192,28 @@ export const MarketplacePage: React.FC = () => {
         {isLoading ? (
           <div className="py-20 text-center text-slate-400 text-sm">Loading agricultural produce...</div>
         ) : products.length === 0 ? (
-          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 max-w-md mx-auto space-y-3">
-            <h3 className="font-bold text-slate-800 text-base">No listings found</h3>
-            <p className="text-xs text-slate-500">
-              Try adjusting your search criteria or resetting filters to see other fresh farm products.
+          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 max-w-lg mx-auto space-y-4 shadow-xs">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <Sparkles className="w-8 h-8" />
+            </div>
+            <h3 className="font-bold text-slate-800 text-lg">No agricultural products listed yet</h3>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+              The marketplace database is fresh and ready. Register as a farmer to publish your fresh farm produce listings, or sign in to your existing account.
             </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <a
+                href="/register"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition-colors"
+              >
+                Register as Farmer
+              </a>
+              <a
+                href="/login"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-5 py-2.5 rounded-xl transition-colors"
+              >
+                Sign In
+              </a>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">

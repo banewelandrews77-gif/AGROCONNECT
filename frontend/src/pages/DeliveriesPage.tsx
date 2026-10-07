@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../api';
 import { Delivery } from '../types';
+import { DeliveryMap } from '../components/DeliveryMap';
 
 const STATUS_STEPS = ['ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 
@@ -228,24 +229,16 @@ export const DeliveriesPage: React.FC = () => {
                     Location Events & GPS Breadcrumbs (OpenStreetMap Coordinates)
                   </h4>
 
-                  {/* Simulated Map Display */}
-                  <div className="relative h-64 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 flex items-center justify-center">
-                    {/* SVG Map Graphic */}
-                    <div className="absolute inset-0 bg-[radial-gradient(#94a3b8_1px,transparent_1px)] [background-size:20px_20px] opacity-40"></div>
-                    
-                    <div className="relative z-10 text-center p-6 space-y-2 bg-white/90 backdrop-blur-xs rounded-2xl border border-slate-200 shadow-sm max-w-sm">
-                      <Navigation className="w-8 h-8 text-blue-600 mx-auto animate-pulse" />
-                      <div className="text-xs font-bold text-slate-800">
-                        Takoradi Urban & Rural Logistics Route
-                      </div>
-                      <div className="text-[11px] text-slate-500 font-mono">
-                        Lat: {selectedDelivery.current_lat || '4.9016'}, Lng: {selectedDelivery.current_lng || '-1.7831'}
-                      </div>
-                      <div className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 py-1 px-2.5 rounded-full inline-block">
-                        Destination: {selectedDelivery.delivery_location}
-                      </div>
-                    </div>
-                  </div>
+                  {/* Interactive OpenStreetMap Component */}
+                  <DeliveryMap
+                    currentLat={selectedDelivery.current_lat}
+                    currentLng={selectedDelivery.current_lng}
+                    locationName={selectedDelivery.location_events?.[selectedDelivery.location_events.length - 1]?.location_name}
+                    status={selectedDelivery.status}
+                    pickupLocation={selectedDelivery.pickup_location}
+                    deliveryLocation={selectedDelivery.delivery_location}
+                    locationEvents={selectedDelivery.location_events}
+                  />
 
                   {/* Breadcrumb events history */}
                   <div className="space-y-2 mt-3">

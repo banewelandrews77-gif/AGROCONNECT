@@ -8,7 +8,6 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   register: (userData: any) => Promise<void>;
   logout: () => void;
-  quickSwitchUser: (role: UserRole) => Promise<void>;
   isLoading: boolean;
 }
 
@@ -61,18 +60,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   };
 
-  const quickSwitchUser = async (role: UserRole) => {
-    const emailMap: Record<UserRole, string> = {
-      buyer: 'buyer.emmanuel@agroconnect.com',
-      farmer: 'farmer.kofi@agroconnect.com',
-      delivery_agent: 'agent.yaw@agroconnect.com',
-      admin: 'admin@agroconnect.com'
-    };
-    await login(emailMap[role], 'password123');
-  };
-
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout, quickSwitchUser, isLoading }}>
+    <AuthContext.Provider value={{ user, token, login, register, logout, isLoading }}>
       {children}
     </AuthContext.Provider>
   );

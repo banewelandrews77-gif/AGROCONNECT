@@ -43,10 +43,10 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
     if user.role == "farmer":
         farmer = Farmer(
             user_id=user.id,
-            farm_name=f"{user.full_name}'s Farm",
+            farm_name=user_in.farm_name or f"{user.full_name}'s Farm",
             phone=user.phone_number,
             location=user.location or "Takoradi",
-            business_description="Producer of quality, fresh agricultural produce."
+            business_description=user_in.farm_description or "Producer of quality, fresh agricultural produce."
         )
         db.add(farmer)
 

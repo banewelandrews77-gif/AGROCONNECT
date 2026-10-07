@@ -11,6 +11,8 @@ import { DeliveriesPage } from './pages/DeliveriesPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { AdminPage } from './pages/AdminPage';
 import { MessagesPage } from './pages/MessagesPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { LoginPage } from './pages/LoginPage';
 
 function AppContent() {
   const { isLoading } = useAuth();
@@ -33,6 +35,8 @@ function AppContent() {
         <main>
           <Routes>
             <Route path="/" element={<MarketplacePage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/login" element={<LoginPage />} />
             <Route path="/farmer" element={<FarmerDashboardPage />} />
             <Route path="/deliveries" element={<DeliveriesPage />} />
             <Route path="/orders" element={<OrdersPage />} />

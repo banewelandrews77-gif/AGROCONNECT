@@ -9,6 +9,8 @@ class UserRegister(BaseModel):
     phone_number: Optional[str] = None
     role: str = "buyer"  # farmer, buyer, delivery_agent, admin
     location: Optional[str] = None
+    farm_name: Optional[str] = None
+    farm_description: Optional[str] = None
 
 class UserLogin(BaseModel):
     email: EmailStr

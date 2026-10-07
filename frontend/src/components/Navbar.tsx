@@ -1,36 +1,22 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React from 'react';
+import { Link } from 'react-router-dom';
 import {
   ShoppingBag,
-  User as UserIcon,
   Sprout,
   Truck,
   ShieldCheck,
   MessageSquare,
   LogOut,
   LogIn,
-  Layers,
-  ChevronDown,
-  Sparkles
+  UserPlus,
+  Layers
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { UserRole } from '../types';
 
 export const Navbar: React.FC = () => {
-  const { user, logout, quickSwitchUser } = useAuth();
+  const { user, logout } = useAuth();
   const { totalItems, setIsCartOpen } = useCart();
-  const navigate = useNavigate();
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-
-  const handleRoleSwitch = async (role: UserRole) => {
-    await quickSwitchUser(role);
-    setRoleMenuOpen(false);
-    if (role === 'farmer') navigate('/farmer');
-    else if (role === 'delivery_agent') navigate('/deliveries');
-    else if (role === 'admin') navigate('/admin');
-    else navigate('/');
-  };
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-emerald-100 shadow-xs">
@@ -43,54 +29,22 @@ export const Navbar: React.FC = () => {
           <span className="hidden sm:inline">Final Year Project: Agricultural Marketplace for Connecting Farmers with Buyers</span>
         </div>
 
-        {/* Demo Persona Quick Switcher */}
-        <div className="flex items-center gap-1.5 text-xs">
-          <span className="text-emerald-300 hidden md:inline">Demo Persona:</span>
-          <div className="relative">
-            <button
-              onClick={() => setRoleMenuOpen(!roleMenuOpen)}
-              className="flex items-center gap-1 bg-emerald-800 hover:bg-emerald-700 px-2.5 py-0.5 rounded-full text-emerald-100 transition-colors"
-            >
-              <span className="capitalize font-semibold">{user ? user.role.replace('_', ' ') : 'Select Persona'}</span>
-              <ChevronDown className="w-3 h-3" />
-            </button>
-
-            {roleMenuOpen && (
-              <div className="absolute right-0 mt-1 w-48 bg-white rounded-lg shadow-xl border border-slate-200 py-1 text-slate-800 z-50 text-xs">
-                <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Switch User Role
-                </div>
-                <button
-                  onClick={() => handleRoleSwitch('buyer')}
-                  className="w-full text-left px-3 py-1.5 hover:bg-emerald-50 flex items-center justify-between"
-                >
-                  <span>🛒 Buyer (Emmanuel)</span>
-                  {user?.role === 'buyer' && <span className="text-emerald-600 font-bold">✓</span>}
-                </button>
-                <button
-                  onClick={() => handleRoleSwitch('farmer')}
-                  className="w-full text-left px-3 py-1.5 hover:bg-emerald-50 flex items-center justify-between"
-                >
-                  <span>🌾 Farmer (Kofi Mensah)</span>
-                  {user?.role === 'farmer' && <span className="text-emerald-600 font-bold">✓</span>}
-                </button>
-                <button
-                  onClick={() => handleRoleSwitch('delivery_agent')}
-                  className="w-full text-left px-3 py-1.5 hover:bg-emerald-50 flex items-center justify-between"
-                >
-                  <span>🚚 Delivery (Yaw Boateng)</span>
-                  {user?.role === 'delivery_agent' && <span className="text-emerald-600 font-bold">✓</span>}
-                </button>
-                <button
-                  onClick={() => handleRoleSwitch('admin')}
-                  className="w-full text-left px-3 py-1.5 hover:bg-emerald-50 flex items-center justify-between"
-                >
-                  <span>🛡️ Admin Console</span>
-                  {user?.role === 'admin' && <span className="text-emerald-600 font-bold">✓</span>}
-                </button>
-              </div>
-            )}
-          </div>
+        <div className="flex items-center gap-3 text-xs">
+          {user ? (
+            <span className="text-emerald-300 font-semibold">
+              Signed in as: <span className="text-white capitalize">{user.full_name} ({user.role.replace('_', ' ')})</span>
+            </span>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link to="/login" className="text-emerald-200 hover:text-white transition-colors">
+                Sign In
+              </Link>
+              <span>•</span>
+              <Link to="/register" className="text-emerald-200 hover:text-white font-bold transition-colors">
+                Register
+              </Link>
+            </div>
+          )}
         </div>
       </div>
 
@@ -109,7 +63,7 @@ export const Navbar: React.FC = () => {
           </div>
         </Link>
 
-        {/* Links */}
+        {/* Navigation Links */}
         <nav className="hidden md:flex items-center gap-1 text-sm font-medium text-slate-600">
           <Link
             to="/"
@@ -202,13 +156,22 @@ export const Navbar: React.FC = () => {
               </button>
             </div>
           ) : (
-            <button
-              onClick={() => handleRoleSwitch('buyer')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors shadow-xs"
-            >
-              <LogIn className="w-4 h-4" />
-              Sign In
-            </button>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-xl transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+                Sign In
+              </Link>
+              <Link
+                to="/register"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors shadow-xs"
+              >
+                <UserPlus className="w-4 h-4" />
+                Register
+              </Link>
+            </div>
           )}
         </div>
       </div>
