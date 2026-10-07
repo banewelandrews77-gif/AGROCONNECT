@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+backend/venv/
+*.db
+backend/*.db
+test_agroconnect.db
+.pytest_cache/
+uploads/*
+!uploads/.gitkeep
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.DS_Store
+Thumbs.db
+*.log

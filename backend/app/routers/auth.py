@@ -1,0 +1,100 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Request
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models.user import User
+from app.models.farmer import Farmer
+from app.schemas.auth import UserRegister, UserLogin, Token, UserOut
+from app.services.auth import (
+    verify_password,
+    get_password_hash,
+    create_access_token,
+    get_current_user
+)
+from app.services.audit import log_audit
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+@router.post("/register", response_model=Token)
+def register(user_in: UserRegister, request: Request, db: Session = Depends(get_db)):
+    # Validate existing email
+    existing_user = db.query(User).filter(User.email == user_in.email).first()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A user with this email address already exists."
+        )
+
+    # Create new user
+    hashed_pwd = get_password_hash(user_in.password)
+    user = User(
+        email=user_in.email,
+        hashed_password=hashed_pwd,
+        full_name=user_in.full_name,
+        phone_number=user_in.phone_number,
+        role=user_in.role,
+        location=user_in.location or "Takoradi, Western Region",
+        is_active=True
+    )
+    db.add(user)
+    db.flush()
+
+    # If registered as farmer, automatically create farmer profile
+    if user.role == "farmer":
+        farmer = Farmer(
+            user_id=user.id,
+            farm_name=f"{user.full_name}'s Farm",
+            phone=user.phone_number,
+            location=user.location or "Takoradi",
+            business_description="Producer of quality, fresh agricultural produce."
+        )
+        db.add(farmer)
+
+    db.commit()
+    db.refresh(user)
+
+    # Log audit
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(db, action="USER_LOGIN", user_id=user.id, resource="auth/register", ip_address=client_ip, details=f"New user registered with role {user.role}")
+
+    # Generate JWT
+    token = create_access_token(data={"sub": user.email, "user_id": user.id, "role": user.role})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user
+    }
+
+@router.post("/login", response_model=Token)
+def login(login_in: UserLogin, request: Request, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == login_in.email).first()
+    client_ip = request.client.host if request.client else "unknown"
+
+    if not user or not verify_password(login_in.password, user.hashed_password):
+        log_audit(db, action="USER_LOGIN", resource="auth/login", ip_address=client_ip, details=f"Failed login attempt for {login_in.email}", status="FAILED")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail="User account is deactivated")
+
+    log_audit(db, action="USER_LOGIN", user_id=user.id, resource="auth/login", ip_address=client_ip, details="Successful login")
+    token = create_access_token(data={"sub": user.email, "user_id": user.id, "role": user.role})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user
+    }
+
+@router.get("/me", response_model=UserOut)
+def get_me(current_user: User = Depends(get_current_user)):
+    return current_user
+
+@router.post("/logout")
+def logout(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(db, action="USER_LOGOUT", user_id=current_user.id, resource="auth/logout", ip_address=client_ip, details="User logged out")
+    return {"message": "Successfully logged out"}

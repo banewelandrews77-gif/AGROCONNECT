@@ -1,0 +1,183 @@
+export type UserRole = 'farmer' | 'buyer' | 'delivery_agent' | 'admin';
+
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  phone_number?: string;
+  role: UserRole;
+  location?: string;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface FarmerPaymentAccount {
+  id: number;
+  farmer_id: number;
+  provider: string;
+  subaccount_code: string;
+  business_name: string;
+  settlement_bank: string;
+  account_number: string;
+  currency: string;
+  verification_status: string;
+  is_active: boolean;
+}
+
+export interface Farmer {
+  id: number;
+  user_id: number;
+  farm_name: string;
+  phone?: string;
+  location: string;
+  business_description?: string;
+  profile_image?: string;
+  payment_account?: FarmerPaymentAccount;
+}
+
+export interface Product {
+  id: number;
+  farmer_id: number;
+  name: string;
+  category: string;
+  description: string;
+  price_pesewas: number;
+  price_ghs: number;
+  unit: string;
+  quantity: number;
+  location: string;
+  images?: string;
+  availability_status: string;
+  farmer_name?: string;
+  farmer_phone?: string;
+  average_rating?: number;
+  review_count?: number;
+}
+
+export interface CartItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  category: string;
+  unit: string;
+  unit_price_pesewas: number;
+  unit_price_ghs: number;
+  quantity: number;
+  subtotal_pesewas: number;
+  subtotal_ghs: number;
+  image?: string;
+  farmer_name?: string;
+  available_stock: number;
+}
+
+export interface OrderItem {
+  id: number;
+  product_id: number;
+  farmer_id: number;
+  quantity: number;
+  unit_price_pesewas: number;
+  subtotal_pesewas: number;
+  unit_price_ghs: number;
+  subtotal_ghs: number;
+  product_name?: string;
+}
+
+export interface Order {
+  id: number;
+  order_number: string;
+  buyer_id: number;
+  total_amount_pesewas: number;
+  total_amount_ghs: number;
+  payment_status: 'PENDING' | 'SUCCESSFUL' | 'FAILED' | 'CANCELLED' | 'ABANDONED';
+  order_status: 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'READY_FOR_DELIVERY' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'CANCELLED' | 'FAILED';
+  delivery_address: string;
+  delivery_city: string;
+  contact_phone: string;
+  notes?: string;
+  created_at: string;
+  updated_at?: string;
+  items: OrderItem[];
+}
+
+export interface PaymentSplit {
+  farmer_id: number;
+  subaccount_code: string;
+  farmer_share_pesewas: number;
+  farmer_share_ghs: number;
+  platform_fee_pesewas: number;
+  platform_fee_ghs: number;
+  settlement_status: string;
+}
+
+export interface LocationEvent {
+  id: number;
+  delivery_id: number;
+  latitude: number;
+  longitude: number;
+  location_name?: string;
+  status: string;
+  timestamp: string;
+}
+
+export interface Delivery {
+  id: number;
+  order_id: number;
+  delivery_agent_id?: number;
+  delivery_agent_name?: string;
+  delivery_agent_phone?: string;
+  status: 'ASSIGNED' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
+  pickup_location: string;
+  delivery_location: string;
+  current_lat?: number;
+  current_lng?: number;
+  notes?: string;
+  assigned_at?: string;
+  delivered_at?: string;
+  updated_at?: string;
+  location_events: LocationEvent[];
+  order?: Order;
+}
+
+export interface Review {
+  id: number;
+  product_id: number;
+  buyer_id: number;
+  order_id: number;
+  rating: number;
+  comment: string;
+  created_at: string;
+  buyer_name?: string;
+}
+
+export interface Message {
+  id: number;
+  conversation_id: number;
+  sender_id: number;
+  text: string;
+  is_read: boolean;
+  created_at: string;
+  sender_name?: string;
+}
+
+export interface Conversation {
+  id: number;
+  buyer_id: number;
+  farmer_id: number;
+  buyer_name?: string;
+  farmer_name?: string;
+  created_at: string;
+  updated_at?: string;
+  last_message?: Message;
+}
+
+export interface AuditLog {
+  id: number;
+  user_id?: number;
+  user_email?: string;
+  action: string;
+  resource?: string;
+  ip_address?: string;
+  details?: string;
+  status: string;
+  timestamp: string;
+}
