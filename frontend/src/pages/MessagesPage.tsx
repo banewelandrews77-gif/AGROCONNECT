@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageSquare, Send, User, Sprout, Clock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Conversation, Message } from '../types';
 
 export const MessagesPage: React.FC = () => {
   const { user } = useAuth();
+  const toast = useToast();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConv, setActiveConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -69,7 +71,7 @@ export const MessagesPage: React.FC = () => {
       });
       setMessages((prev) => [...prev, newMsg]);
     } catch (err: any) {
-      alert(err.message || 'Failed to send message');
+      toast.error(err.message || 'Failed to send message');
     }
   };
 

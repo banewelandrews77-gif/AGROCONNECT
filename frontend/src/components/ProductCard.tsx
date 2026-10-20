@@ -2,6 +2,7 @@ import React from 'react';
 import { Star, MapPin, Plus, Check } from 'lucide-react';
 import { Product } from '../types';
 import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
 
 interface ProductCardProps {
   product: Product;
@@ -10,6 +11,7 @@ interface ProductCardProps {
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect }) => {
   const { addToCart } = useCart();
+  const toast = useToast();
   const [added, setAdded] = React.useState(false);
 
   const handleAddToCart = async (e: React.MouseEvent) => {
@@ -17,9 +19,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect }) =
     try {
       await addToCart(product.id, 1);
       setAdded(true);
+      toast.success(`Added 1 ${product.unit} of ${product.name} to cart!`);
       setTimeout(() => setAdded(false), 1500);
     } catch (err: any) {
-      alert(err.message || 'Could not add to cart');
+      toast.error(err.message || 'Could not add to cart');
     }
   };
 

@@ -10,6 +10,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Delivery } from '../types';
 import { DeliveryMap } from '../components/DeliveryMap';
@@ -18,6 +19,7 @@ const STATUS_STEPS = ['ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVE
 
 export const DeliveriesPage: React.FC = () => {
   const { user } = useAuth();
+  const toast = useToast();
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -84,15 +86,16 @@ export const DeliveriesPage: React.FC = () => {
 
       setSelectedDelivery(updated);
       fetchDeliveries();
+      toast.success(`Milestone updated to ${nextStatus}`, 'Dispatch Telemetry');
     } catch (err: any) {
-      alert(err.message || 'Status update failed');
+      toast.error(err.message || 'Status update failed');
     }
   };
 
   // Broadcast real physical device GPS from HTML5 Geolocation API
   const handleBroadcastDeviceGps = async (deliveryId: number) => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      toast.warning('Geolocation is not supported by your browser.', 'GPS Unavailable');
       return;
     }
     setIsLocating(true);
@@ -113,16 +116,16 @@ export const DeliveriesPage: React.FC = () => {
           });
           setSelectedDelivery(updated);
           fetchDeliveries();
-          alert(`Live GPS broadcasted: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+          toast.success(`Live GPS broadcasted: ${lat.toFixed(4)}, ${lng.toFixed(4)}`, 'Location Fix Acquired');
         } catch (err: any) {
-          alert(err.message || 'Failed to record device coordinates');
+          toast.error(err.message || 'Failed to record device coordinates');
         } finally {
           setIsLocating(false);
         }
       },
       (err) => {
         setIsLocating(false);
-        alert(`Could not acquire device GPS: ${err.message}`);
+        toast.error(`Could not acquire device GPS: ${err.message}`, 'GPS Signal Lost');
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );

@@ -1,0 +1,35 @@
+{
+  "name": "AGROCONNECT - Agricultural Marketplace",
+  "short_name": "AGROCONNECT",
+  "description": "Connecting Western Region farmers with buyers. Fresh produce, Paystack payments, and real-time GPS delivery tracking.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#064e3b",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Marketplace",
+      "url": "/",
+      "description": "Browse fresh agricultural produce"
+    },
+    {
+      "name": "My Orders",
+      "url": "/orders",
+      "description": "Track active and past orders"
+    },
+    {
+      "name": "Deliveries",
+      "url": "/deliveries",
+      "description": "Live GPS delivery tracking"
+    }
+  ]
+}

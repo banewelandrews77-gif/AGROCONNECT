@@ -18,11 +18,13 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest, uploadProductImage } from '../api';
 import { Product, Order, Farmer, FarmerPaymentAccount } from '../types';
 
 export const FarmerDashboardPage: React.FC = () => {
   const { user } = useAuth();
+  const toast = useToast();
   const [farmer, setFarmer] = useState<Farmer | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -87,8 +89,9 @@ export const FarmerDashboardPage: React.FC = () => {
     try {
       const serverUrl = await uploadProductImage(file);
       setImage(serverUrl);
+      toast.success('Produce photo uploaded from device!', 'Upload Success');
     } catch (err: any) {
-      alert(err.message || 'Image upload failed. You can also paste an image URL.');
+      toast.error(err.message || 'Image upload failed. You can also paste an image URL.');
     } finally {
       setIsUploadingImage(false);
     }
@@ -125,9 +128,10 @@ export const FarmerDashboardPage: React.FC = () => {
       setQuantity('');
       setImage('');
       setImagePreview('');
+      toast.success(`Product "${name}" published successfully!`, 'Marketplace Listing');
       fetchData();
     } catch (err: any) {
-      alert(err.message || 'Failed to create product');
+      toast.error(err.message || 'Failed to create product');
     } finally {
       setIsSubmitting(false);
     }
@@ -139,9 +143,10 @@ export const FarmerDashboardPage: React.FC = () => {
         method: 'PUT',
         body: JSON.stringify({ order_status: newStatus })
       });
+      toast.success(`Order stage changed to ${newStatus}`, 'Fulfillment Updated');
       fetchData();
     } catch (err: any) {
-      alert(err.message || 'Failed to update order status');
+      toast.error(err.message || 'Failed to update order status');
     }
   };
 
@@ -157,9 +162,10 @@ export const FarmerDashboardPage: React.FC = () => {
         })
       });
       setShowBankModal(false);
+      toast.success('Paystack settlement account configured successfully!', 'Direct Payout Ready');
       fetchData();
     } catch (err: any) {
-      alert(err.message || 'Failed to link Paystack subaccount');
+      toast.error(err.message || 'Failed to link Paystack subaccount');
     }
   };
 

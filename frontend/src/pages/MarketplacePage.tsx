@@ -67,26 +67,39 @@ export const MarketplacePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-16">
+    <div className="min-h-screen bg-slate-50 pb-20 md:pb-16">
       {/* Hero Section */}
-      <div className="relative bg-emerald-950 text-white overflow-hidden py-16 px-4 sm:px-6 lg:px-8 border-b border-emerald-900">
+      <div className="relative bg-emerald-950 text-white overflow-hidden py-12 sm:py-16 px-4 sm:px-6 lg:px-8 border-b border-emerald-900">
         <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:16px_16px]"></div>
         <div className="max-w-7xl mx-auto relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-800/80 text-emerald-200 text-xs font-semibold mb-4 border border-emerald-700">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-900/90 text-emerald-200 text-xs font-semibold mb-4 border border-emerald-700/80 shadow-inner">
             <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
-            Takoradi Technical University Final Year Capstone
+            <span>Takoradi Technical University • Computer Science Department Final Year Project</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white max-w-3xl leading-tight">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white max-w-3xl leading-tight sm:leading-tight">
             Direct Farm-to-Buyer Marketplace for Western Region Produce
           </h1>
-          <p className="mt-3 text-sm sm:text-base text-emerald-100/80 max-w-2xl leading-relaxed">
+          <p className="mt-3 text-xs sm:text-base text-emerald-100/80 max-w-2xl leading-relaxed">
             Eliminating middlemen by connecting local farmers directly with bulk and retail buyers.
-            Powered by Paystack split payouts, GPS delivery tracking, and AI-assisted recommendations.
+            Powered by Paystack split payouts, OpenStreetMap GPS delivery tracking, and scikit-learn AI recommendations.
           </p>
 
+          {/* Quick Stats & Trust Badges */}
+          <div className="mt-5 flex flex-wrap items-center gap-2 text-[11px] text-emerald-200">
+            <span className="bg-emerald-900/80 border border-emerald-800 px-3 py-1 rounded-full flex items-center gap-1.5">
+              🌾 Direct Farm Gate Produce
+            </span>
+            <span className="bg-emerald-900/80 border border-emerald-800 px-3 py-1 rounded-full flex items-center gap-1.5">
+              💳 Automated Paystack Payouts
+            </span>
+            <span className="bg-emerald-900/80 border border-emerald-800 px-3 py-1 rounded-full flex items-center gap-1.5">
+              🚚 OpenStreetMap Live Tracking
+            </span>
+          </div>
+
           {/* Search Bar Form */}
-          <form onSubmit={handleSearchSubmit} className="mt-8 max-w-2xl flex gap-2">
+          <form onSubmit={handleSearchSubmit} className="mt-6 max-w-2xl flex flex-col sm:flex-row gap-2">
             <div className="relative flex-1">
               <Search className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -99,9 +112,10 @@ export const MarketplacePage: React.FC = () => {
             </div>
             <button
               type="submit"
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-6 py-3 rounded-2xl text-sm shadow-lg transition-colors flex items-center gap-1.5"
+              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-6 py-3 rounded-2xl text-sm shadow-lg transition-colors flex items-center justify-center gap-1.5"
             >
-              Search
+              <Search className="w-4 h-4 sm:hidden" />
+              <span>Search Produce</span>
             </button>
           </form>
         </div>

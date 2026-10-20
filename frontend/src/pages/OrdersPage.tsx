@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Layers, Star, Truck, CheckCircle2, AlertCircle, Clock, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Order, OrderItem } from '../types';
 import { useNavigate } from 'react-router-dom';
 
 export const OrdersPage: React.FC = () => {
   const { user } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -56,10 +58,10 @@ export const OrdersPage: React.FC = () => {
           comment
         })
       });
-      alert('Thank you! Your verified purchase review has been published.');
+      toast.success('Thank you! Your verified purchase review has been published.', 'Review Submitted');
       setReviewModalOpen(false);
     } catch (err: any) {
-      alert(err.message || 'Failed to submit review');
+      toast.error(err.message || 'Failed to submit review');
     } finally {
       setIsSubmittingReview(false);
     }

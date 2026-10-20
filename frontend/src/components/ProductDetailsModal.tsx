@@ -3,6 +3,7 @@ import { X, Star, MapPin, Phone, MessageSquare, Plus, Minus, ShoppingBag, Shield
 import { Product, Review } from '../types';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { useNavigate } from 'react-router-dom';
 
@@ -14,6 +15,7 @@ interface ProductDetailsModalProps {
 export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ product, onClose }) => {
   const { addToCart } = useCart();
   const { user } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [quantity, setQuantity] = useState(1);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -39,15 +41,16 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
   const handleAddToCart = async () => {
     try {
       await addToCart(product.id, quantity);
+      toast.success(`Added ${quantity} ${product.unit}${quantity > 1 ? 's' : ''} of ${product.name} to cart!`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Failed to add to cart');
+      toast.error(err.message || 'Failed to add to cart');
     }
   };
 
   const handleStartChat = async () => {
     if (!user) {
-      alert('Please sign in to message this farmer.');
+      toast.warning('Please sign in to message this farmer.', 'Authentication Required');
       return;
     }
     try {

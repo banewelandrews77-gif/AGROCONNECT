@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Sprout, ShoppingCart, Truck, UserPlus, AlertCircle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
@@ -48,6 +50,8 @@ export const RegisterPage: React.FC = () => {
         farm_name: role === 'farmer' ? farmName : undefined,
         farm_description: role === 'farmer' ? farmDescription : undefined
       });
+
+      toast.success(`Welcome to AGROCONNECT, ${fullName}! Your account has been created.`, 'Account Registered');
 
       // Redirect according to role
       if (role === 'farmer') navigate('/farmer');

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, ShieldCheck, CheckCircle2, AlertCircle, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { useNavigate } from 'react-router-dom';
 
@@ -13,6 +14,7 @@ interface CheckoutModalProps {
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose }) => {
   const { items, totalGhs, totalPesewas, clearCart } = useCart();
   const { user } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
 
   const [address, setAddress] = useState(user?.location || 'House 22, Market Circle');
@@ -79,6 +81,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
 
       if (verifyResult.status === 'SUCCESSFUL') {
         await clearCart();
+        toast.success('Payment verified! Your order has been placed and assigned for dispatch.', 'Order Confirmed');
         setStep('success');
       } else {
         setErrorMsg('Payment verification failed. Please try again.');

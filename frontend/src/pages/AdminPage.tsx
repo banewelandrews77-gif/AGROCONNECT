@@ -13,11 +13,13 @@ import {
   FileText
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { User, AuditLog } from '../types';
 
 export const AdminPage: React.FC = () => {
   const { user } = useAuth();
+  const toast = useToast();
   const [metrics, setMetrics] = useState<any>(null);
   const [aiMetrics, setAiMetrics] = useState<any>(null);
   const [usersList, setUsersList] = useState<User[]>([]);
@@ -53,9 +55,10 @@ export const AdminPage: React.FC = () => {
       await apiRequest(`/admin/users/${userId}/status?is_active=${!currentActive}`, {
         method: 'PUT'
       });
+      toast.success(`User account ${currentActive ? 'deactivated' : 'activated'} successfully.`);
       fetchAdminData();
     } catch (err: any) {
-      alert(err.message || 'Status update failed');
+      toast.error(err.message || 'Status update failed');
     }
   };
 
@@ -64,9 +67,10 @@ export const AdminPage: React.FC = () => {
       await apiRequest(`/admin/users/${userId}/role?role=${newRole}`, {
         method: 'PUT'
       });
+      toast.success(`User role updated to ${newRole}.`);
       fetchAdminData();
     } catch (err: any) {
-      alert(err.message || 'Role change failed');
+      toast.error(err.message || 'Role change failed');
     }
   };
 

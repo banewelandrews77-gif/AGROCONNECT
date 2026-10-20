@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LogIn, AlertCircle, ArrowRight, Sprout } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -19,6 +21,7 @@ export const LoginPage: React.FC = () => {
 
     try {
       const loggedInUser = await login(email, password);
+      toast.success(`Welcome back, ${loggedInUser.full_name}!`, 'Authentication Successful');
       // Route intelligently based on role
       if (loggedInUser.role === 'admin') navigate('/admin');
       else if (loggedInUser.role === 'farmer') navigate('/farmer');
