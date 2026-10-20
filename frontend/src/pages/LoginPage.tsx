@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogIn, AlertCircle, ArrowRight, Sprout } from 'lucide-react';
+import { LogIn, AlertCircle, ArrowRight, Sprout, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
@@ -11,6 +11,7 @@ export const LoginPage: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -19,8 +20,10 @@ export const LoginPage: React.FC = () => {
     setErrorMsg('');
     setIsSubmitting(true);
 
+    const cleanEmail = email.trim().toLowerCase();
+
     try {
-      const loggedInUser = await login(email, password);
+      const loggedInUser = await login(cleanEmail, password);
       toast.success(`Welcome back, ${loggedInUser.full_name}!`, 'Authentication Successful');
       // Route intelligently based on role
       if (loggedInUser.role === 'admin') navigate('/admin');
@@ -28,7 +31,7 @@ export const LoginPage: React.FC = () => {
       else if (loggedInUser.role === 'delivery_agent') navigate('/deliveries');
       else navigate('/');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Invalid email or password.');
+      setErrorMsg(err.message || 'Invalid email or password. Please verify your credentials.');
     } finally {
       setIsSubmitting(false);
     }
@@ -52,9 +55,19 @@ export const LoginPage: React.FC = () => {
         {/* Form Container */}
         <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-4">
           {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span className="font-semibold">{errorMsg}</span>
+              </div>
+              {errorMsg.toLowerCase().includes('no account') && (
+                <div className="mt-1 pt-1.5 border-t border-rose-200/70 text-[11px] text-rose-800">
+                  Haven't registered this email address yet?{' '}
+                  <Link to="/register" className="font-bold underline text-rose-900 hover:text-emerald-700">
+                    Create an account here
+                  </Link>
+                </div>
+              )}
             </div>
           )}
 
@@ -63,29 +76,42 @@ export const LoginPage: React.FC = () => {
             <input
               type="email"
               required
+              autoComplete="email"
               placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600 transition-colors"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-            <input
-              type="password"
-              required
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600 transition-colors"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                tabIndex={-1}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-slate-300 mt-2"
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-slate-300 mt-2 cursor-pointer disabled:cursor-not-allowed"
           >
             {isSubmitting ? 'Signing in...' : 'Sign In'}
             <ArrowRight className="w-4 h-4" />

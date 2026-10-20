@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.database import get_db
 from app.models.user import User
@@ -24,23 +25,26 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
             detail="System Administrator accounts cannot be self-registered publicly. Administrators must log in using system master credentials."
         )
 
-    # Validate existing email
-    existing_user = db.query(User).filter(User.email == user_in.email).first()
+    # Normalize email: trim leading/trailing whitespace and convert to lowercase
+    normalized_email = user_in.email.strip().lower()
+
+    # Validate existing email (case-insensitive)
+    existing_user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A user with this email address already exists."
+            detail="A user with this email address already exists. Please sign in or use another email."
         )
 
     # Create new user
     hashed_pwd = get_password_hash(user_in.password)
     user = User(
-        email=user_in.email,
+        email=normalized_email,
         hashed_password=hashed_pwd,
-        full_name=user_in.full_name,
-        phone_number=user_in.phone_number,
+        full_name=user_in.full_name.strip(),
+        phone_number=user_in.phone_number.strip() if user_in.phone_number else None,
         role=user_in.role,
-        location=user_in.location or "Takoradi, Western Region",
+        location=(user_in.location or "Takoradi, Western Region").strip(),
         is_active=True
     )
     db.add(user)
@@ -50,10 +54,10 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
     if user.role == "farmer":
         farmer = Farmer(
             user_id=user.id,
-            farm_name=user_in.farm_name or f"{user.full_name}'s Farm",
+            farm_name=(user_in.farm_name or f"{user.full_name}'s Farm").strip(),
             phone=user.phone_number,
             location=user.location or "Takoradi",
-            business_description=user_in.farm_description or "Producer of quality, fresh agricultural produce."
+            business_description=(user_in.farm_description or "Producer of quality, fresh agricultural produce.").strip()
         )
         db.add(farmer)
 
@@ -74,19 +78,29 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=Token)
 def login(login_in: UserLogin, request: Request, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == login_in.email).first()
+    # Normalize email: trim leading/trailing whitespace and convert to lowercase
+    normalized_email = login_in.email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
     client_ip = request.client.host if request.client else "unknown"
 
-    if not user or not verify_password(login_in.password, user.hashed_password):
-        log_audit(db, action="USER_LOGIN", resource="auth/login", ip_address=client_ip, details=f"Failed login attempt for {login_in.email}", status="FAILED")
+    if not user:
+        log_audit(db, action="USER_LOGIN", resource="auth/login", ip_address=client_ip, details=f"Failed login attempt: email '{normalized_email}' not found", status="FAILED")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
+            detail=f"No account found with email '{normalized_email}'. Please check your spelling or register a new account.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not verify_password(login_in.password, user.hashed_password):
+        log_audit(db, action="USER_LOGIN", user_id=user.id, resource="auth/login", ip_address=client_ip, details=f"Failed login attempt: incorrect password for {normalized_email}", status="FAILED")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect password for this account. Please verify your password and try again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
     if not user.is_active:
-        raise HTTPException(status_code=400, detail="User account is deactivated")
+        raise HTTPException(status_code=400, detail="User account is deactivated. Please contact support.")
 
     log_audit(db, action="USER_LOGIN", user_id=user.id, resource="auth/login", ip_address=client_ip, details="Successful login")
     token = create_access_token(data={"sub": user.email, "user_id": user.id, "role": user.role})
