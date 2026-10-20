@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Star, MapPin, Phone, MessageSquare, Plus, Minus, ShoppingBag, ShieldCheck } from 'lucide-react';
+import { X, Star, MapPin, Phone, MessageSquare, Plus, Minus, ShoppingBag, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { Product, Review } from '../types';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -21,14 +21,47 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoadingReviews, setIsLoadingReviews] = useState(false);
 
+  // Seamless "Go Back" handler with browser/mobile history support
+  const handleGoBack = () => {
+    if (window.history.state?.agroconnect_modal === 'product_details') {
+      window.history.back();
+    } else {
+      onClose();
+    }
+  };
+
   useEffect(() => {
     if (product) {
       setQuantity(1);
       setIsLoadingReviews(true);
+
+      // Push history state so mobile & browser "Back" button closes the popup
+      window.history.pushState({ agroconnect_modal: 'product_details', productId: product.id }, '');
+
+      const handlePopState = () => {
+        onClose();
+      };
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          handleGoBack();
+        }
+      };
+
+      window.addEventListener('popstate', handlePopState);
+      window.addEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'hidden';
+
       apiRequest<Review[]>(`/products/${product.id}/reviews`)
         .then(setReviews)
         .catch(console.error)
         .finally(() => setIsLoadingReviews(false));
+
+      return () => {
+        window.removeEventListener('popstate', handlePopState);
+        window.removeEventListener('keydown', handleKeyDown);
+        document.body.style.overflow = 'unset';
+      };
     }
   }, [product]);
 
@@ -42,7 +75,7 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
     try {
       await addToCart(product.id, quantity);
       toast.success(`Added ${quantity} ${product.unit}${quantity > 1 ? 's' : ''} of ${product.name} to cart!`);
-      onClose();
+      handleGoBack();
     } catch (err: any) {
       toast.error(err.message || 'Failed to add to cart');
     }
@@ -58,30 +91,54 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
         method: 'POST',
         body: JSON.stringify({ farmer_id: product.farmer_id })
       });
-      onClose();
+      handleGoBack();
       navigate('/messages');
     } catch (error) {
       console.error(error);
+      handleGoBack();
       navigate('/messages');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-200">
-        {/* Header */}
+    <div
+      onClick={handleGoBack}
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 animate-in zoom-in-95 duration-200 my-auto"
+      >
+        {/* Header with Image and Prominent Back / Close Navigation */}
         <div className="relative">
           <img
             src={imageUrl}
             alt={product.name}
             className="w-full h-64 sm:h-72 object-cover"
           />
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 bg-white/80 hover:bg-white text-slate-700 p-2 rounded-full shadow-md backdrop-blur-xs transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          {/* Top Navigation Bar: Go Back Button on Left, Close on Right */}
+          <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none">
+            <button
+              type="button"
+              onClick={handleGoBack}
+              aria-label="Go back to marketplace"
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/95 hover:bg-white text-slate-800 text-xs font-bold shadow-lg backdrop-blur-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-emerald-700" />
+              <span>Go Back</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleGoBack}
+              aria-label="Close popup"
+              className="pointer-events-auto bg-white/95 hover:bg-white text-slate-700 p-2 rounded-full shadow-lg backdrop-blur-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
           <div className="absolute bottom-4 left-4 flex gap-2">
             <span className="bg-emerald-600 text-white text-xs font-semibold px-3 py-1 rounded-full shadow-md">
               {product.category}
@@ -142,7 +199,7 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
 
             <button
               onClick={handleStartChat}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600 text-emerald-700 text-xs font-semibold hover:bg-emerald-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600 text-emerald-700 text-xs font-semibold hover:bg-emerald-50 transition-colors cursor-pointer"
             >
               <MessageSquare className="w-3.5 h-3.5" />
               Chat Farmer
@@ -182,19 +239,31 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
           </div>
 
           {/* Action Row */}
-          <div className="pt-2 flex items-center justify-between gap-4">
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            {/* Go Back Secondary Action */}
+            <button
+              type="button"
+              onClick={handleGoBack}
+              className="px-4 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-slate-500" />
+              <span>Go Back</span>
+            </button>
+
             {/* Quantity Controls */}
             <div className="flex items-center border border-slate-200 rounded-xl p-1 bg-slate-50">
               <button
+                type="button"
                 onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                className="p-1.5 rounded-lg hover:bg-white text-slate-600 transition-colors"
+                className="p-1.5 rounded-lg hover:bg-white text-slate-600 transition-colors cursor-pointer"
               >
                 <Minus className="w-4 h-4" />
               </button>
               <span className="px-3 text-sm font-bold text-slate-800">{quantity}</span>
               <button
+                type="button"
                 onClick={() => setQuantity(Math.min(product.quantity, quantity + 1))}
-                className="p-1.5 rounded-lg hover:bg-white text-slate-600 transition-colors"
+                className="p-1.5 rounded-lg hover:bg-white text-slate-600 transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -202,9 +271,10 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
 
             {/* Total and Add to Cart */}
             <button
+              type="button"
               onClick={handleAddToCart}
               disabled={product.availability_status === 'out_of_stock' || product.quantity <= 0}
-              className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold py-3 px-6 rounded-xl shadow-md flex items-center justify-center gap-2 transition-colors text-sm"
+              className="flex-1 min-w-[180px] bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold py-3 px-6 rounded-xl shadow-md flex items-center justify-center gap-2 transition-colors text-sm cursor-pointer disabled:cursor-not-allowed"
             >
               <ShoppingBag className="w-4 h-4" />
               Add to Cart • GH₵ {(product.price_ghs * quantity).toFixed(2)}
