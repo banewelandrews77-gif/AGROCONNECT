@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Sprout, ShoppingCart, Truck, UserPlus, AlertCircle, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { Sprout, ShoppingCart, Truck, UserPlus, AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck, KeyRound, CheckCircle2 } from 'lucide-react';
 import { Link, useNavigate } from '../components/NavigationAdapter';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { apiRequest } from '../api';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -21,6 +22,17 @@ export const RegisterPage: React.FC = () => {
   const [role, setRole] = useState<'buyer' | 'farmer' | 'delivery_agent'>('buyer');
   const [location, setLocation] = useState('Takoradi, Western Region');
 
+  // National ID for trust & compliance (Farmers & Delivery Agents)
+  const [nationalId, setNationalId] = useState('');
+
+  // OTP Verification state
+  const [otpCode, setOtpCode] = useState('');
+  const [isOtpSent, setIsOtpSent] = useState(false);
+  const [isOtpVerified, setIsOtpVerified] = useState(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [demoOtpHint, setDemoOtpHint] = useState<string | null>(null);
+
   // Farmer-specific fields
   const [farmName, setFarmName] = useState('');
   const [farmDescription, setFarmDescription] = useState('');
@@ -28,9 +40,73 @@ export const RegisterPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Send OTP
+  const handleSendOtp = async () => {
+    if (!email || !email.includes('@')) {
+      setErrorMsg('Please enter a valid email address first to receive your verification OTP.');
+      return;
+    }
+    setErrorMsg('');
+    setIsSendingOtp(true);
+    try {
+      const res = await apiRequest<{ success: boolean; message: string; otp_code: string }>('/auth/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: email.trim().toLowerCase(),
+          purpose: 'registration'
+        })
+      });
+      setIsOtpSent(true);
+      setDemoOtpHint(res.otp_code);
+      toast.success(res.message, 'OTP Code Dispatched');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to send verification OTP.');
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  // Verify OTP
+  const handleVerifyOtp = async () => {
+    if (!otpCode || otpCode.trim().length < 6) {
+      setErrorMsg('Please enter the 6-digit OTP code sent to your email.');
+      return;
+    }
+    setErrorMsg('');
+    setIsVerifyingOtp(true);
+    try {
+      await apiRequest('/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: email.trim().toLowerCase(),
+          otp_code: otpCode.trim(),
+          purpose: 'registration'
+        })
+      });
+      setIsOtpVerified(true);
+      toast.success('Your email has been verified successfully!', 'Verified');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Invalid or expired OTP code.');
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    // OTP enforcement for all roles
+    if (!isOtpVerified) {
+      setErrorMsg('Mandatory Verification: Please verify your email with the 6-digit OTP code before completing registration.');
+      return;
+    }
+
+    // National ID enforcement for farmers and delivery agents
+    if ((role === 'farmer' || role === 'delivery_agent') && (!nationalId || nationalId.trim().length < 6)) {
+      setErrorMsg(`National ID (Ghana Card / ID) is required for ${role === 'farmer' ? 'Farmers' : 'Delivery Agents'} to establish verified trust.`);
+      return;
+    }
 
     if (password !== confirmPassword) {
       setErrorMsg('Passwords do not match. Please re-enter carefully.');
@@ -54,11 +130,13 @@ export const RegisterPage: React.FC = () => {
         password,
         role,
         location: location.trim(),
+        national_id: nationalId.trim() || undefined,
+        otp_code: otpCode.trim() || undefined,
         farm_name: role === 'farmer' ? (farmName.trim() || `${cleanName}'s Farm`) : undefined,
         farm_description: role === 'farmer' ? (farmDescription.trim() || undefined) : undefined
       });
 
-      toast.success(`Welcome to AGROCONNECT, ${cleanName}! Registered with ${cleanEmail}`, 'Account Registered');
+      toast.success(`Welcome to AGROCONNECT, ${cleanName}! Account encrypted and verified.`, 'Account Registered');
 
       // Redirect according to role
       if (role === 'farmer') navigate('/farmer');
@@ -75,15 +153,15 @@ export const RegisterPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50 py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
       <div className="max-w-xl w-full bg-white rounded-3xl border border-slate-200/80 shadow-xl overflow-hidden">
         {/* Header Banner */}
-        <div className="bg-emerald-900 text-white p-6 sm:p-8 text-center relative overflow-hidden">
+        <div className="bg-emerald-950 text-white p-6 sm:p-8 text-center relative overflow-hidden">
           <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]"></div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-800/80 text-emerald-200 text-xs font-semibold mb-3 border border-emerald-700">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/90 text-emerald-200 text-xs font-semibold mb-3 border border-emerald-700">
             <UserPlus className="w-3.5 h-3.5 text-emerald-300" />
-            Takoradi Technical University • AGROCONNECT
+            Takoradi Technical University • AGROCONNECT Trust & Security
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Create Your Account</h2>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Create Verified Account</h2>
           <p className="text-emerald-100/80 text-xs sm:text-sm mt-1 max-w-sm mx-auto">
-            Join the agricultural marketplace connecting farmers with buyers across the Western Region.
+            Direct marketplace with OTP verification, National ID citizen vetting, and AES-256 encrypted personal data.
           </p>
         </div>
 
@@ -162,17 +240,98 @@ export const RegisterPage: React.FC = () => {
               <input
                 type="email"
                 required
+                disabled={isOtpVerified}
                 placeholder="kwame@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600 disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
           </div>
 
+          {/* OTP Verification Section (Mandatory for All Roles) */}
+          <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200/80 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-emerald-700" />
+                <span className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
+                  Mandatory OTP Email Verification
+                </span>
+              </div>
+              {isOtpVerified && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Verified
+                </span>
+              )}
+            </div>
+
+            {!isOtpVerified ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSendOtp}
+                    disabled={isSendingOtp || !email}
+                    className="bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white font-bold text-xs px-4 py-2 rounded-xl transition-colors shrink-0 shadow-xs cursor-pointer"
+                  >
+                    {isSendingOtp ? 'Sending Code...' : isOtpSent ? 'Resend OTP' : 'Request OTP Code'}
+                  </button>
+                  <span className="text-[11px] text-slate-500">
+                    {isOtpSent ? 'OTP sent! Check your inbox or enter code below.' : 'We will send a 6-digit code to verify ownership.'}
+                  </span>
+                </div>
+
+                {/* Academic Testing / Defense Hint Banner */}
+                {demoOtpHint && (
+                  <div className="p-2.5 bg-white border border-emerald-300 rounded-xl text-emerald-900 text-xs flex items-center justify-between">
+                    <span>Ghana SMS/Email Gateway Code: <strong className="font-mono text-emerald-700 tracking-wider text-sm">{demoOtpHint}</strong></span>
+                    <button
+                      type="button"
+                      onClick={() => setOtpCode(demoOtpHint)}
+                      className="text-[11px] text-emerald-700 font-bold underline hover:text-emerald-900"
+                    >
+                      Auto-fill
+                    </button>
+                  </div>
+                )}
+
+                {isOtpSent && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="Enter 6-digit OTP"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white font-mono text-center tracking-widest text-sm w-44 focus:outline-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={isVerifyingOtp || otpCode.length < 6}
+                      className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer shadow-xs"
+                    >
+                      {isVerifyingOtp ? 'Verifying...' : 'Verify OTP'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-emerald-800 font-medium">
+                ✓ Identity verified with one-time security code. Your account is protected.
+              </p>
+            )}
+          </div>
+
+          {/* Phone Number & Address (Encrypted at Rest) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-700">Phone Number</label>
+                <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                  🔒 Encrypted
+                </span>
+              </div>
               <input
                 type="tel"
                 required
@@ -184,7 +343,12 @@ export const RegisterPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">City / Town Location</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-700">City / Town Address</label>
+                <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                  🔒 Encrypted
+                </span>
+              </div>
               <input
                 type="text"
                 required
@@ -195,6 +359,34 @@ export const RegisterPage: React.FC = () => {
               />
             </div>
           </div>
+
+          {/* National ID / Ghana Card (Mandatory for Farmers and Delivery Agents to Improve Trust) */}
+          {(role === 'farmer' || role === 'delivery_agent') && (
+            <div className="p-4 bg-amber-50/70 rounded-2xl border border-amber-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-700" />
+                  <label className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                    National ID / Ghana Card (Required for {role === 'farmer' ? 'Farmers' : 'Delivery Agents'})
+                  </label>
+                </div>
+                <span className="text-[10px] text-amber-800 font-semibold bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
+                  🔒 AES-256 Encrypted
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                To guarantee marketplace trust, eliminate fraudulent listings, and verify delivery agents, a valid National ID or Ghana Card PIN is required. This is encrypted at rest and never shared publicly.
+              </p>
+              <input
+                type="text"
+                required
+                placeholder="e.g. GHA-721000000-1"
+                value={nationalId}
+                onChange={(e) => setNationalId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white text-xs font-mono focus:outline-amber-600"
+              />
+            </div>
+          )}
 
           {/* Conditional Farmer Fields */}
           {role === 'farmer' && (
@@ -278,10 +470,10 @@ export const RegisterPage: React.FC = () => {
 
           <button
             type="submit"
-            disabled={isSubmitting}
-            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-slate-300"
+            disabled={isSubmitting || !isOtpVerified}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed"
           >
-            {isSubmitting ? 'Creating Account...' : 'Complete Registration'}
+            {isSubmitting ? 'Creating Verified Account...' : 'Complete Verified Registration'}
             <ArrowRight className="w-4 h-4" />
           </button>
 

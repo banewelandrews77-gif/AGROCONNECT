@@ -21,12 +21,15 @@ from app.routers import (
 )
 
 # Auto-create database tables
-Base.metadata.create_all(bind=engine)
+if os.environ.get("TESTING") != "true":
+    Base.metadata.create_all(bind=engine)
 
 def init_system_admin():
+    if os.environ.get("TESTING") == "true":
+        return
     from app.database import SessionLocal
     from app.models.user import User
-    from app.services.auth import get_password_hash, verify_password
+    from app.services.auth import get_password_hash
     db = SessionLocal()
     try:
         admin_user = db.query(User).filter(
@@ -45,11 +48,6 @@ def init_system_admin():
             db.add(master_admin)
             db.commit()
             print("System Administrator account bootstrapped: admin@agroconnect.com / admin123")
-        else:
-            if not verify_password("admin123", admin_user.hashed_password):
-                admin_user.hashed_password = get_password_hash("admin123")
-                db.commit()
-                print("System Administrator password synchronized to master admin123")
     except Exception as e:
         db.rollback()
         print(f"Error bootstrapping system admin: {e}")

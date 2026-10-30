@@ -28,8 +28,8 @@ class FarmerPaymentAccount(Base):
     provider = Column(String(50), default="paystack", nullable=False)
     subaccount_code = Column(String(100), nullable=False, index=True)
     business_name = Column(String(255), nullable=False)
-    settlement_bank = Column(String(100), nullable=False)
-    account_number = Column(String(50), nullable=False)
+    settlement_bank = Column(String(255), nullable=False) # Fernet Encrypted
+    account_number = Column(String(255), nullable=False) # Fernet Encrypted Bank Account Information
     currency = Column(String(10), default="GHS", nullable=False)
     verification_status = Column(String(50), default="verified", nullable=False)  # pending, verified, rejected
     is_active = Column(Boolean, default=True, nullable=False)

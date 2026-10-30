@@ -12,9 +12,9 @@ class Order(Base):
     total_amount_pesewas = Column(Integer, nullable=False)  # integer minor units
     payment_status = Column(String(50), default="PENDING", nullable=False)  # PENDING, SUCCESSFUL, FAILED, CANCELLED, ABANDONED
     order_status = Column(String(50), default="PENDING", nullable=False)  # PENDING, CONFIRMED, PROCESSING, READY_FOR_DELIVERY, OUT_FOR_DELIVERY, DELIVERED, CANCELLED, FAILED
-    delivery_address = Column(String(255), nullable=False)
+    delivery_address = Column(String(500), nullable=False) # Fernet Encrypted Address
     delivery_city = Column(String(100), nullable=False)
-    contact_phone = Column(String(50), nullable=False)
+    contact_phone = Column(String(255), nullable=False) # Fernet Encrypted User Phone Number
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())

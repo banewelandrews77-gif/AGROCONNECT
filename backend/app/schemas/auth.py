@@ -2,6 +2,15 @@ from pydantic import BaseModel, EmailStr
 from typing import Optional
 from app.schemas.user import UserOut
 
+class OTPRequest(BaseModel):
+    identifier: str  # email or phone
+    purpose: str = "registration"  # registration, login, verification
+
+class OTPVerify(BaseModel):
+    identifier: str
+    otp_code: str
+    purpose: str = "registration"
+
 class UserRegister(BaseModel):
     full_name: str
     email: EmailStr
@@ -9,6 +18,8 @@ class UserRegister(BaseModel):
     phone_number: Optional[str] = None
     role: str = "buyer"  # farmer, buyer, delivery_agent, admin
     location: Optional[str] = None
+    national_id: Optional[str] = None  # Mandatory for farmer & delivery_agent
+    otp_code: Optional[str] = None  # OTP verification code
     farm_name: Optional[str] = None
     farm_description: Optional[str] = None
 

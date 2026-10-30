@@ -1,5 +1,10 @@
 import os
 import sys
+
+# Set fast bcrypt rounds for testing
+os.environ["BCRYPT_ROUNDS"] = "4"
+os.environ["TESTING"] = "true"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

@@ -1,6 +1,7 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Optional, List
 from datetime import datetime
+from app.services.crypto import decrypt_value, mask_sensitive
 
 class FarmerPaymentAccountCreate(BaseModel):
     business_name: str
@@ -20,6 +21,20 @@ class FarmerPaymentAccountOut(BaseModel):
     verification_status: str
     is_active: bool
     created_at: Optional[datetime] = None
+
+    @field_validator('settlement_bank', mode='before')
+    @classmethod
+    def decrypt_bank(cls, v):
+        if isinstance(v, str) and v.startswith('enc:'):
+            return decrypt_value(v)
+        return v
+
+    @field_validator('account_number', mode='before')
+    @classmethod
+    def mask_account_number(cls, v):
+        if isinstance(v, str) and v.startswith('enc:'):
+            return mask_sensitive(v, visible_end=4)
+        return v
 
     class Config:
         from_attributes = True
@@ -48,6 +63,13 @@ class FarmerOut(BaseModel):
     profile_image: Optional[str] = None
     created_at: Optional[datetime] = None
     payment_account: Optional[FarmerPaymentAccountOut] = None
+
+    @field_validator('phone', 'location', mode='before')
+    @classmethod
+    def decrypt_farmer_contact(cls, v):
+        if isinstance(v, str) and v.startswith('enc:'):
+            return decrypt_value(v)
+        return v
 
     class Config:
         from_attributes = True

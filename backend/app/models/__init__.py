@@ -10,6 +10,7 @@ from app.models.review import Review
 from app.models.message import Conversation, Message
 from app.models.notification import Notification
 from app.models.audit import AuditLog
+from app.models.otp import OTPVerification
 
 __all__ = [
     "Base",
@@ -30,4 +31,5 @@ __all__ = [
     "Message",
     "Notification",
     "AuditLog",
+    "OTPVerification",
 ]

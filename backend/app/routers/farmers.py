@@ -15,6 +15,7 @@ from app.schemas.farmer import (
 from app.schemas.payment import FarmerSettlementOut
 from app.services.auth import get_current_user, require_roles
 from app.services.paystack import paystack_service
+from app.services.crypto import encrypt_value, decrypt_value
 
 router = APIRouter(prefix="/farmers", tags=["Farmers"])
 
@@ -91,8 +92,8 @@ async def create_or_link_payment_account(
     existing_account = db.query(FarmerPaymentAccount).filter(FarmerPaymentAccount.farmer_id == farmer.id).first()
     if existing_account:
         existing_account.business_name = account_in.business_name
-        existing_account.settlement_bank = account_in.settlement_bank
-        existing_account.account_number = account_in.account_number
+        existing_account.settlement_bank = encrypt_value(account_in.settlement_bank.strip())
+        existing_account.account_number = encrypt_value(account_in.account_number.strip())
         existing_account.subaccount_code = subaccount_code
         existing_account.verification_status = "verified"
         existing_account.is_active = True
@@ -105,8 +106,8 @@ async def create_or_link_payment_account(
         provider="paystack",
         subaccount_code=subaccount_code,
         business_name=account_in.business_name,
-        settlement_bank=account_in.settlement_bank,
-        account_number=account_in.account_number,
+        settlement_bank=encrypt_value(account_in.settlement_bank.strip()),
+        account_number=encrypt_value(account_in.account_number.strip()),
         currency="GHS",
         verification_status="verified",
         is_active=True

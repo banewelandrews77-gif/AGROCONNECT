@@ -1,6 +1,7 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional
 from datetime import datetime
+from app.services.crypto import decrypt_value
 
 class OrderItemOut(BaseModel):
     id: int
@@ -40,6 +41,13 @@ class OrderOut(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     items: List[OrderItemOut] = []
+
+    @field_validator('delivery_address', 'contact_phone', mode='before')
+    @classmethod
+    def decrypt_order_fields(cls, v):
+        if isinstance(v, str) and v.startswith('enc:'):
+            return decrypt_value(v)
+        return v
 
     class Config:
         from_attributes = True

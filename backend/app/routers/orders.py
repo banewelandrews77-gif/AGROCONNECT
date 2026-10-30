@@ -13,6 +13,7 @@ from app.models.delivery import Delivery
 from app.schemas.order import OrderCreate, OrderOut, OrderItemOut, OrderStatusUpdate
 from app.services.auth import get_current_user
 from app.services.audit import log_audit
+from app.services.crypto import encrypt_value, decrypt_value
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -39,9 +40,9 @@ def format_order_out(order: Order) -> OrderOut:
         total_amount_ghs=order.total_amount_pesewas / 100.0,
         payment_status=order.payment_status,
         order_status=order.order_status,
-        delivery_address=order.delivery_address,
+        delivery_address=decrypt_value(order.delivery_address) or "",
         delivery_city=order.delivery_city,
-        contact_phone=order.contact_phone,
+        contact_phone=decrypt_value(order.contact_phone) or "",
         notes=order.notes,
         created_at=order.created_at,
         updated_at=order.updated_at,
@@ -80,7 +81,7 @@ def create_order_from_cart(
             "farmer_id": product.farmer_id
         })
 
-    # Create Order
+    # Create Order with encrypted address & phone number
     order_number = f"AGC-{uuid.uuid4().hex[:8].upper()}"
     new_order = Order(
         order_number=order_number,
@@ -88,9 +89,9 @@ def create_order_from_cart(
         total_amount_pesewas=total_amount_pesewas,
         payment_status="PENDING",
         order_status="PENDING",
-        delivery_address=order_in.delivery_address,
-        delivery_city=order_in.delivery_city,
-        contact_phone=order_in.contact_phone,
+        delivery_address=encrypt_value(order_in.delivery_address.strip()),
+        delivery_city=order_in.delivery_city.strip(),
+        contact_phone=encrypt_value(order_in.contact_phone.strip()),
         notes=order_in.notes
     )
     db.add(new_order)
