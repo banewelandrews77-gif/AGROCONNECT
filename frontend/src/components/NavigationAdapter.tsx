@@ -20,22 +20,27 @@ export const Link: React.FC<LinkProps> = ({ to, href, children, ...props }) => {
   );
 };
 
-export interface NavLinkProps extends LinkProps {
+export interface NavLinkProps extends Omit<LinkProps, 'className' | 'children'> {
   end?: boolean;
+  className?: string | ((props: { isActive: boolean }) => string);
+  children?: React.ReactNode | ((props: { isActive: boolean }) => React.ReactNode);
 }
 
-export const NavLink: React.FC<NavLinkProps> = ({ to, href, className, children, ...props }) => {
+export const NavLink: React.FC<NavLinkProps> = ({ to, href, className, children, end, ...props }) => {
   const pathname = usePathname();
   const target = to || href || '#';
-  const isActive = pathname === target || (target !== '/' && pathname.startsWith(target));
+  const isActive = end ? pathname === target : (pathname === target || (target !== '/' && pathname.startsWith(target)));
+
+  const computedClassName = typeof className === 'function' ? className({ isActive }) : className;
+  const computedChildren = typeof children === 'function' ? children({ isActive }) : children;
 
   return (
     <NextLink
       href={target}
-      className={typeof className === 'function' ? (className as any)({ isActive }) : className}
+      className={computedClassName}
       {...props}
     >
-      {children}
+      {computedChildren}
     </NextLink>
   );
 };
