@@ -1,7 +1,7 @@
 const API_BASE = '/api';
 
 export function getAuthHeaders(): HeadersInit {
-  const token = localStorage.getItem('agroconnect_token');
+  const token = typeof window !== 'undefined' ? localStorage.getItem('agroconnect_token') : null;
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -29,7 +29,7 @@ export async function apiRequest<T>(url: string, options: RequestInit = {}): Pro
 }
 
 export async function uploadProductImage(file: File): Promise<string> {
-  const token = localStorage.getItem('agroconnect_token');
+  const token = typeof window !== 'undefined' ? localStorage.getItem('agroconnect_token') : null;
   const formData = new FormData();
   formData.append('file', file);
 

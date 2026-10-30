@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { Search, Sparkles, Filter, SlidersHorizontal, RefreshCw } from 'lucide-react';
 import { Product } from '../types';
@@ -245,3 +247,4 @@ export const MarketplacePage: React.FC = () => {
     </div>
   );
 };
+

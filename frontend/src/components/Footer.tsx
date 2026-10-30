@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Sprout, ShieldCheck, CreditCard, Truck, BrainCircuit } from 'lucide-react';
 
@@ -65,3 +67,4 @@ export const Footer: React.FC = () => {
     </footer>
   );
 };
+

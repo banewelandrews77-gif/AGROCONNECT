@@ -1,10 +1,12 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { Layers, Star, Truck, CheckCircle2, AlertCircle, Clock, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Order, OrderItem } from '../types';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '../components/NavigationAdapter';
 
 export const OrdersPage: React.FC = () => {
   const { user } = useAuth();

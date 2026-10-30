@@ -20,3 +20,10 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# Next.js & Backups
+.next/
+frontend/.next/
+frontend-vite-backup/
+next-env.d.ts
+frontend/next-env.d.ts

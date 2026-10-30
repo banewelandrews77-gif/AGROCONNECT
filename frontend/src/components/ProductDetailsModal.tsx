@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { X, Star, MapPin, Phone, MessageSquare, Plus, Minus, ShoppingBag, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { Product, Review } from '../types';
@@ -5,7 +7,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from './NavigationAdapter';
 
 interface ProductDetailsModalProps {
   product: Product | null;

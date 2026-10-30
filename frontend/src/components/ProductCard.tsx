@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Star, MapPin, Plus, Check } from 'lucide-react';
 import { Product } from '../types';
@@ -114,3 +116,4 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect }) =
     </div>
   );
 };
+

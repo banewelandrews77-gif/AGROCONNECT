@@ -1,10 +1,12 @@
+'use client';
+
 import React, { useState } from 'react';
 import { X, ShieldCheck, CheckCircle2, AlertCircle, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from './NavigationAdapter';
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -50,11 +52,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
       setCreatedOrder(order);
 
       // 2. Initialize Paystack payment
+      const callbackOrigin = typeof window !== 'undefined' ? window.location.origin : '';
       const initResult = await apiRequest<any>('/payments/initialize', {
         method: 'POST',
         body: JSON.stringify({
           order_id: order.id,
-          callback_url: window.location.origin + '/orders'
+          callback_url: callbackOrigin + '/orders'
         })
       });
       setPaymentInit(initResult);

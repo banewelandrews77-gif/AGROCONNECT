@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
 import { apiRequest } from '../api';
@@ -15,8 +17,17 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(localStorage.getItem('agroconnect_token'));
+  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    const savedToken = typeof window !== 'undefined' ? localStorage.getItem('agroconnect_token') : null;
+    if (savedToken) {
+      setToken(savedToken);
+    } else {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const fetchMe = async () => {
@@ -31,7 +42,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setIsLoading(false);
     };
-    fetchMe();
+    if (token) {
+      fetchMe();
+    }
   }, [token]);
 
   const login = async (email: string, password: string): Promise<User> => {
@@ -39,7 +52,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       body: JSON.stringify({ email, password })
     });
-    localStorage.setItem('agroconnect_token', data.access_token);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('agroconnect_token', data.access_token);
+    }
     setToken(data.access_token);
     setUser(data.user);
     return data.user;
@@ -50,14 +65,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       body: JSON.stringify(userData)
     });
-    localStorage.setItem('agroconnect_token', data.access_token);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('agroconnect_token', data.access_token);
+    }
     setToken(data.access_token);
     setUser(data.user);
     return data.user;
   };
 
   const logout = () => {
-    localStorage.removeItem('agroconnect_token');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('agroconnect_token');
+    }
     setToken(null);
     setUser(null);
   };

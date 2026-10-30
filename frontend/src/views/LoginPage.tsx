@@ -1,6 +1,8 @@
+'use client';
+
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
 import { LogIn, AlertCircle, ArrowRight, Sprout, Eye, EyeOff } from 'lucide-react';
+import { Link, useNavigate } from '../components/NavigationAdapter';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 

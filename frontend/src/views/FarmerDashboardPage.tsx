@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import {
   Sprout,
@@ -622,3 +624,4 @@ export const FarmerDashboardPage: React.FC = () => {
     </div>
   );
 };
+

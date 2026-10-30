@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageSquare, Send, User, Sprout, Clock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -208,3 +210,4 @@ export const MessagesPage: React.FC = () => {
     </div>
   );
 };
+

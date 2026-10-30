@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
@@ -303,3 +305,4 @@ export const AdminPage: React.FC = () => {
     </div>
   );
 };
+

@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import {
   Truck,
@@ -9,11 +11,23 @@ import {
   ShieldCheck,
   AlertCircle
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Delivery } from '../types';
-import { DeliveryMap } from '../components/DeliveryMap';
+
+const DeliveryMap = dynamic(
+  () => import('../components/DeliveryMap').then((mod) => mod.DeliveryMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-72 sm:h-80 bg-slate-100 rounded-3xl flex items-center justify-center text-slate-400 text-sm animate-pulse border border-slate-200">
+        Loading OpenStreetMap GPS Tracker...
+      </div>
+    ),
+  }
+);
 
 const STATUS_STEPS = ['ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 
@@ -413,3 +427,4 @@ export const DeliveriesPage: React.FC = () => {
     </div>
   );
 };
+
