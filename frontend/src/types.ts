@@ -7,6 +7,7 @@ export interface User {
   phone_number?: string;
   role: UserRole;
   location?: string;
+  region?: string;
   national_id?: string;
   is_verified?: boolean;
   is_active: boolean;

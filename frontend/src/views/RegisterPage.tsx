@@ -6,6 +6,7 @@ import { Link, useNavigate } from '../components/NavigationAdapter';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
+import { GHANA_REGIONS } from '../utils/ghanaGeo';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -20,7 +21,8 @@ export const RegisterPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [role, setRole] = useState<'buyer' | 'farmer' | 'delivery_agent'>('buyer');
-  const [location, setLocation] = useState('Takoradi, Western Region');
+  const [selectedRegion, setSelectedRegion] = useState('Western');
+  const [location, setLocation] = useState('Sekondi-Takoradi');
 
   // National ID for trust & compliance (Farmers & Delivery Agents)
   const [nationalId, setNationalId] = useState('');
@@ -133,6 +135,9 @@ export const RegisterPage: React.FC = () => {
     setIsSubmitting(true);
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = fullName.trim();
+    const fullLocation = location.toLowerCase().includes('region')
+      ? location.trim()
+      : `${location.trim()}, ${selectedRegion} Region`;
 
     try {
       await register({
@@ -141,7 +146,7 @@ export const RegisterPage: React.FC = () => {
         phone_number: phone.trim() || undefined,
         password,
         role,
-        location: location.trim(),
+        location: fullLocation,
         national_id: nationalId.trim() || undefined,
         otp_code: otpCode.trim() || undefined,
         farm_name: role === 'farmer' ? (farmName.trim() || `${cleanName}'s Farm`) : undefined,
@@ -341,7 +346,7 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           {/* Phone Number & Address (Encrypted at Rest) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-slate-700">Phone Number</label>
@@ -361,6 +366,23 @@ export const RegisterPage: React.FC = () => {
 
             <div>
               <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-700">Region (Ghana)</label>
+              </div>
+              <select
+                value={selectedRegion}
+                onChange={(e) => setSelectedRegion(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600 bg-white cursor-pointer"
+              >
+                {Object.keys(GHANA_REGIONS).map((r) => (
+                  <option key={r} value={r}>
+                    {r} Region
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-slate-700">City / Town Address</label>
                 <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                   🔒 Encrypted
@@ -369,7 +391,7 @@ export const RegisterPage: React.FC = () => {
               <input
                 type="text"
                 required
-                placeholder="Takoradi, Western Region"
+                placeholder="e.g. Sekondi-Takoradi, Kumasi, Accra"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-emerald-600"

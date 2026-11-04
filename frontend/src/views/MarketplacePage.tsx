@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, Sparkles, Filter, SlidersHorizontal, RefreshCw } from 'lucide-react';
+import { Search, Sparkles, Filter, SlidersHorizontal, RefreshCw, MapPin, Globe2 } from 'lucide-react';
 import { Product } from '../types';
 import { apiRequest } from '../api';
 import { ProductCard } from '../components/ProductCard';
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
+import { GHANA_REGIONS } from '../utils/ghanaGeo';
 
 const CATEGORIES = [
   'All',
@@ -25,6 +26,7 @@ export const MarketplacePage: React.FC = () => {
   // Filters
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
+  const [selectedRegion, setSelectedRegion] = useState('All');
   const [location, setLocation] = useState('');
   const [maxPrice, setMaxPrice] = useState<number>(400);
 
@@ -34,7 +36,11 @@ export const MarketplacePage: React.FC = () => {
       const queryParams = new URLSearchParams();
       if (search) queryParams.append('search', search);
       if (category !== 'All') queryParams.append('category', category);
-      if (location) queryParams.append('location', location);
+      if (selectedRegion !== 'All') {
+        queryParams.append('location', selectedRegion);
+      } else if (location) {
+        queryParams.append('location', location);
+      }
       if (maxPrice < 400) queryParams.append('max_price', maxPrice.toString());
 
       const data = await apiRequest<Product[]>(`/products?${queryParams.toString()}`);
@@ -57,7 +63,7 @@ export const MarketplacePage: React.FC = () => {
 
   useEffect(() => {
     fetchProducts();
-  }, [category, location, maxPrice]);
+  }, [category, location, selectedRegion, maxPrice]);
 
   useEffect(() => {
     fetchRecommendations();
@@ -80,15 +86,18 @@ export const MarketplacePage: React.FC = () => {
           </div>
 
           <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white max-w-3xl leading-tight sm:leading-tight">
-            Direct Farm-to-Buyer Marketplace for Western Region Produce
+            Direct Farm-to-Buyer Marketplace for Produce Across Ghana
           </h1>
           <p className="mt-3 text-xs sm:text-base text-emerald-100/80 max-w-2xl leading-relaxed">
-            Eliminating middlemen by connecting local farmers directly with bulk and retail buyers.
-            Powered by Paystack split payouts, OpenStreetMap GPS delivery tracking, and scikit-learn AI recommendations.
+            Eliminating middlemen by connecting local farmers directly with bulk and retail buyers nationwide across Ghana.
+            Powered by Paystack split payouts, OpenStreetMap GPS delivery tracking covering all 16 regions, and AI recommendations.
           </p>
 
           {/* Quick Stats & Trust Badges */}
           <div className="mt-5 flex flex-wrap items-center gap-2 text-[11px] text-emerald-200">
+            <span className="bg-emerald-900/80 border border-emerald-800 px-3 py-1 rounded-full flex items-center gap-1.5 font-bold">
+              🇬🇭 Nationwide Ghana Coverage • 16 Regions
+            </span>
             <span className="bg-emerald-900/80 border border-emerald-800 px-3 py-1 rounded-full flex items-center gap-1.5">
               🌾 Direct Farm Gate Produce
             </span>
@@ -96,7 +105,7 @@ export const MarketplacePage: React.FC = () => {
               💳 Automated Paystack Payouts
             </span>
             <span className="bg-emerald-900/80 border border-emerald-800 px-3 py-1 rounded-full flex items-center gap-1.5">
-              🚚 OpenStreetMap Live Tracking
+              🚚 OpenStreetMap Live GPS Tracking
             </span>
           </div>
 
@@ -153,13 +162,13 @@ export const MarketplacePage: React.FC = () => {
         )}
 
         {/* Categories Bar */}
-        <div className="flex items-center justify-between gap-4 overflow-x-auto pb-2 scrollbar-none mb-6">
+        <div className="flex items-center justify-between gap-4 overflow-x-auto pb-2 scrollbar-none mb-3">
           <div className="flex gap-2">
             {CATEGORIES.map((cat) => (
               <button
                 key={cat}
                 onClick={() => setCategory(cat)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
                   category === cat
                     ? 'bg-emerald-700 text-white shadow-sm'
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
@@ -182,9 +191,44 @@ export const MarketplacePage: React.FC = () => {
               step="10"
               value={maxPrice}
               onChange={(e) => setMaxPrice(Number(e.target.value))}
-              className="w-24 accent-emerald-600"
+              className="w-24 accent-emerald-600 cursor-pointer"
             />
           </div>
+        </div>
+
+        {/* Ghana Nationwide Region Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none mb-8">
+          <span className="text-xs font-bold text-slate-600 flex items-center gap-1 shrink-0 bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200">
+            <Globe2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Region:</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setSelectedRegion('All')}
+            className={`text-xs px-3 py-1.5 rounded-xl font-bold transition-all shrink-0 cursor-pointer ${
+              selectedRegion === 'All'
+                ? 'bg-emerald-900 text-emerald-200 shadow-xs border border-emerald-800'
+                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            🇬🇭 All 16 Regions
+          </button>
+
+          {Object.keys(GHANA_REGIONS).map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setSelectedRegion(r)}
+              className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all shrink-0 cursor-pointer ${
+                selectedRegion === r
+                  ? 'bg-emerald-700 text-white font-bold shadow-xs'
+                  : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              {r}
+            </button>
+          ))}
         </div>
 
         {/* Product Grid */}

@@ -9,13 +9,16 @@ import {
   Navigation,
   ChevronRight,
   ShieldCheck,
-  AlertCircle
+  AlertCircle,
+  Globe2,
+  Filter
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Delivery } from '../types';
+import { resolveGhanaLocation, GHANA_REGIONS } from '../utils/ghanaGeo';
 
 const DeliveryMap = dynamic(
   () => import('../components/DeliveryMap').then((mod) => mod.DeliveryMap),
@@ -40,6 +43,7 @@ export const DeliveriesPage: React.FC = () => {
 
   const [isSimulating, setIsSimulating] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const [filterRegion, setFilterRegion] = useState<string>('All');
 
   const fetchDeliveries = async () => {
     setIsLoading(true);
@@ -76,15 +80,42 @@ export const DeliveriesPage: React.FC = () => {
   }, []);
 
   const handleUpdateStatus = async (deliveryId: number, nextStatus: string) => {
-    // Realistic Takoradi area coordinates
+    // Dynamic coordinate resolution anywhere across Ghana
+    const pickupLoc = selectedDelivery?.pickup_location || 'Sekondi-Takoradi, Western Region';
+    const destLoc = selectedDelivery?.delivery_location || 'Takoradi Technical University, Western Region';
+
+    const pRes = resolveGhanaLocation(pickupLoc);
+    const dRes = resolveGhanaLocation(destLoc);
+
+    const pLat = pRes.coords[0];
+    const pLng = pRes.coords[1];
+    const dLat = dRes.coords[0];
+    const dLng = dRes.coords[1];
+
     const coordsMap: Record<string, { lat: number; lng: number; name: string }> = {
-      ACCEPTED: { lat: 4.8872, lng: -1.7745, name: 'Mpohor Farm Gate (Assigned & Accepted)' },
-      PICKED_UP: { lat: 4.8910, lng: -1.7680, name: 'Agona Nkwanta Dispatch Gate (Produce Picked Up)' },
-      IN_TRANSIT: { lat: 4.8985, lng: -1.7630, name: 'En Route on Sekondi-Takoradi Highway' },
-      DELIVERED: { lat: 4.9125, lng: -1.7725, name: 'Delivered at Takoradi Technical University Destination' }
+      ACCEPTED: {
+        lat: pLat,
+        lng: pLng,
+        name: `${pRes.regionName} Hub (Assigned & Accepted)`
+      },
+      PICKED_UP: {
+        lat: pLat + (dLat - pLat) * 0.25,
+        lng: pLng + (dLng - pLng) * 0.25,
+        name: `Dispatched from ${pRes.regionName} Produce Hub`
+      },
+      IN_TRANSIT: {
+        lat: pLat + (dLat - pLat) * 0.65,
+        lng: pLng + (dLng - pLng) * 0.65,
+        name: `En Route along National Transit Corridor towards ${dRes.regionName}`
+      },
+      DELIVERED: {
+        lat: dLat,
+        lng: dLng,
+        name: `Delivered at ${dRes.regionName} Destination`
+      }
     };
 
-    const coord = coordsMap[nextStatus] || { lat: 4.9016, lng: -1.7831, name: nextStatus };
+    const coord = coordsMap[nextStatus] || { lat: pLat, lng: pLng, name: nextStatus };
 
     try {
       const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
@@ -198,7 +229,7 @@ export const DeliveriesPage: React.FC = () => {
               Delivery Dispatch Console
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              End-to-end dispatch progression from farm gate pickup to buyer doorstep in Takoradi.
+              End-to-end dispatch progression from farm gate pickup to buyer doorstep across all 16 regions of Ghana.
             </p>
           </div>
 
@@ -212,9 +243,26 @@ export const DeliveriesPage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Deliveries List */}
           <div className="lg:col-span-1 space-y-4">
-            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-              Assigned Deliveries ({deliveries.length})
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                Ghana Deliveries ({deliveries.length})
+              </h3>
+
+              <div className="relative">
+                <select
+                  value={filterRegion}
+                  onChange={(e) => setFilterRegion(e.target.value)}
+                  className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-2.5 py-1.5 rounded-xl border border-slate-300 focus:outline-emerald-600 cursor-pointer"
+                >
+                  <option value="All">All 16 Regions</option>
+                  {Object.keys(GHANA_REGIONS).map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
             {isLoading ? (
               <div className="text-xs text-slate-400 py-6 text-center">Loading deliveries...</div>
@@ -223,7 +271,15 @@ export const DeliveriesPage: React.FC = () => {
                 No active delivery jobs currently.
               </div>
             ) : (
-              deliveries.map((del) => (
+              (filterRegion === 'All'
+                ? deliveries
+                : deliveries.filter((d) => {
+                    const p = (d.pickup_location || '').toLowerCase();
+                    const dl = (d.delivery_location || '').toLowerCase();
+                    const r = filterRegion.toLowerCase();
+                    return p.includes(r) || dl.includes(r);
+                  })
+              ).map((del) => (
                 <div
                   key={del.id}
                   onClick={() => setSelectedDelivery(del)}

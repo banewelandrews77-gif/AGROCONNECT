@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest, uploadProductImage } from '../api';
 import { Product, Order, Farmer, FarmerPaymentAccount } from '../types';
+import { GHANA_REGIONS } from '../utils/ghanaGeo';
 
 export const FarmerDashboardPage: React.FC = () => {
   const { user } = useAuth();
@@ -40,6 +41,7 @@ export const FarmerDashboardPage: React.FC = () => {
   const [priceGhs, setPriceGhs] = useState('');
   const [unit, setUnit] = useState('crate');
   const [quantity, setQuantity] = useState('');
+  const [farmRegion, setFarmRegion] = useState(user?.region || 'Western');
   const [location, setLocation] = useState(user?.location || 'Takoradi');
   const [image, setImage] = useState('');
   const [imagePreview, setImagePreview] = useState('');
@@ -117,7 +119,7 @@ export const FarmerDashboardPage: React.FC = () => {
           price_pesewas: Math.round(parseFloat(priceGhs) * 100),
           unit,
           quantity: parseFloat(quantity),
-          location,
+          location: location.toLowerCase().includes(farmRegion.toLowerCase()) ? location : `${location}, ${farmRegion} Region`,
           images: image || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
           availability_status: 'available'
         })
@@ -450,6 +452,34 @@ export const FarmerDashboardPage: React.FC = () => {
                     placeholder="50"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Region (Ghana)</label>
+                  <select
+                    value={farmRegion}
+                    onChange={(e) => setFarmRegion(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                  >
+                    {GHANA_REGIONS.map((r) => (
+                      <option key={r.name} value={r.name}>
+                        {r.name} ({r.capital})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Town / Farm Location</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Tarkwa, Agona, Techiman"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200"
                   />
                 </div>
