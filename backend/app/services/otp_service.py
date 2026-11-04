@@ -1,4 +1,5 @@
 import os
+import sys
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -10,6 +11,13 @@ import json
 from app.config import settings
 
 logger = logging.getLogger("agroconnect.otp")
+
+# Force UTF-8 output on Windows so emoji/unicode in print() never cause UnicodeEncodeError
+if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 def mask_identifier(identifier: str) -> str:
     """Mask email or phone number for safe display (e.g. kw***@gmail.com, +233****456)."""
@@ -62,7 +70,8 @@ def send_email_otp(recipient_email: str, otp_code: str, validity_minutes: int = 
       </div>
       
       <p style="font-size: 13px; line-height: 1.5; color: #64748b;">
-        🔒 <em>Security Warning: Never share this code with anyone. AGROCONNECT representatives will never ask for your verification code.</em>
+        <p style="font-size: 13px; line-height: 1.5; color: #64748b;">
+        [!] <em>Security Warning: Never share this code with anyone. AGROCONNECT representatives will never ask for your verification code.</em>
       </p>
     </div>
     
@@ -116,11 +125,10 @@ Takoradi Technical University Computer Science Dept.
     
     # If SMTP is not yet configured, log dispatch to server output so development and testing proceed seamlessly
     print(f"\n=======================================================")
-    print(f"📧 [EMAIL OTP DISPATCH TO MOBILE/DEVICE]")
-    print(f"   Recipient : {recipient_email}")
+    print(f"[EMAIL OTP] Dispatching to device: {recipient_email}")
     print(f"   OTP Code  : {otp_code}")
     print(f"   Valid For : {validity_minutes} minutes")
-    print(f"   Notice    : Configure SMTP_HOST & SMTP_USER in .env to deliver via external email gateway.")
+    print(f"   Notice    : Set SMTP_HOST & SMTP_USER in .env for live email delivery.")
     print(f"=======================================================\n")
     return True
 
@@ -162,11 +170,10 @@ def send_sms_otp(phone_number: str, otp_code: str, validity_minutes: int = 10) -
 
     # Fallback / Development log
     print(f"\n=======================================================")
-    print(f"📱 [SMS OTP DISPATCH TO MOBILE DEVICE]")
-    print(f"   Phone     : {phone_number}")
+    print(f"[SMS OTP] Dispatching to mobile: {phone_number}")
     print(f"   OTP Code  : {otp_code}")
     print(f"   Message   : {message}")
-    print(f"   Notice    : Configure SMS_GATEWAY_URL & SMS_API_KEY in .env for live telecom delivery.")
+    print(f"   Notice    : Set SMS_GATEWAY_URL & SMS_API_KEY in .env for live telecom delivery.")
     print(f"=======================================================\n")
     return True
 
