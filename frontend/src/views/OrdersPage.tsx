@@ -23,20 +23,31 @@ export const OrdersPage: React.FC = () => {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   const fetchOrders = async () => {
+    if (!user) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const data = await apiRequest<Order[]>('/orders');
       setOrders(data);
-    } catch (err) {
-      console.error('Failed to fetch orders:', err);
+    } catch (err: any) {
+      if (!err?.message?.includes('authenticated')) {
+        console.error('Failed to fetch orders:', err);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchOrders();
-  }, []);
+    if (user) {
+      fetchOrders();
+    } else {
+      setIsLoading(false);
+      setOrders([]);
+    }
+  }, [user]);
 
   const handleOpenReview = (item: OrderItem, orderId: number) => {
     setSelectedOrderItem({ item, orderId });
@@ -87,7 +98,23 @@ export const OrdersPage: React.FC = () => {
         </div>
 
         {/* Orders List */}
-        {isLoading ? (
+        {!user ? (
+          <div className="bg-white rounded-3xl p-10 text-center border border-slate-200 max-w-md mx-auto space-y-4">
+            <ShoppingBag className="w-12 h-12 text-emerald-600 mx-auto" />
+            <h3 className="font-bold text-slate-900 text-base">Sign In to View Orders</h3>
+            <p className="text-xs text-slate-500">
+              Please log in to track your order deliveries and submit produce reviews.
+            </p>
+            <div className="pt-2 flex gap-3 justify-center">
+              <button
+                onClick={() => navigate('/login')}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        ) : isLoading ? (
           <div className="py-20 text-center text-slate-400 text-sm">Loading your orders...</div>
         ) : orders.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 max-w-md mx-auto space-y-3">

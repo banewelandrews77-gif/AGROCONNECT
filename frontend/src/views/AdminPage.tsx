@@ -29,6 +29,10 @@ export const AdminPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
 
   const fetchAdminData = async () => {
+    if (!user || user.role !== 'admin') {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const [m, ai, u, a] = await Promise.all([
@@ -41,16 +45,22 @@ export const AdminPage: React.FC = () => {
       setAiMetrics(ai);
       setUsersList(u);
       setAuditLogs(a);
-    } catch (err) {
-      console.error('Error fetching admin data:', err);
+    } catch (err: any) {
+      if (!err?.message?.includes('authenticated')) {
+        console.error('Error fetching admin data:', err);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchAdminData();
-  }, []);
+    if (user && user.role === 'admin') {
+      fetchAdminData();
+    } else {
+      setIsLoading(false);
+    }
+  }, [user]);
 
   const handleToggleUserStatus = async (userId: number, currentActive: boolean) => {
     try {

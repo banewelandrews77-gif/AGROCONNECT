@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { MessageSquare, Send, User, Sprout, Clock } from 'lucide-react';
+import Link from 'next/link';
+import { MessageSquare, Send, User, Sprout, Clock, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
@@ -18,6 +19,10 @@ export const MessagesPage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const fetchConversations = async () => {
+    if (!user) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const data = await apiRequest<Conversation[]>('/conversations');
@@ -25,24 +30,35 @@ export const MessagesPage: React.FC = () => {
       if (data.length > 0 && !activeConv) {
         setActiveConv(data[0]);
       }
-    } catch (err) {
-      console.error('Failed to load conversations:', err);
+    } catch (err: any) {
+      if (!err?.message?.includes('authenticated')) {
+        console.error('Failed to load conversations:', err);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   const fetchMessages = async (convId: number) => {
+    if (!user) return;
     try {
       const msgs = await apiRequest<Message[]>(`/conversations/${convId}/messages`);
       setMessages(msgs);
-    } catch (err) {
-      console.error('Failed to load messages:', err);
+    } catch (err: any) {
+      if (!err?.message?.includes('authenticated')) {
+        console.error('Failed to load messages:', err);
+      }
     }
   };
 
   useEffect(() => {
-    fetchConversations();
+    if (user) {
+      fetchConversations();
+    } else {
+      setIsLoading(false);
+      setConversations([]);
+      setActiveConv(null);
+    }
   }, [user]);
 
   useEffect(() => {
@@ -94,8 +110,35 @@ export const MessagesPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Messaging Box */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-3 h-[600px]">
+        {!user ? (
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-10 text-center max-w-lg mx-auto space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <Lock className="w-7 h-7" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">Sign in to View Messages</h2>
+              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                Direct messaging between buyers and farmers is available once you sign into your AgroConnect account.
+              </p>
+            </div>
+            <div className="flex gap-3 justify-center pt-2">
+              <Link
+                href="/login"
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/register"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
+              >
+                Create Account
+              </Link>
+            </div>
+          </div>
+        ) : (
+          /* Messaging Box */
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-3 h-[600px]">
           {/* Conversation list */}
           <div className="border-r border-slate-100 p-4 space-y-2 overflow-y-auto">
             <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Conversations</h3>
@@ -206,6 +249,7 @@ export const MessagesPage: React.FC = () => {
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

@@ -133,6 +133,8 @@ export const GHANA_REGIONS: Record<string, GhanaRegionInfo> = {
   }
 };
 
+export const GHANA_REGIONS_LIST: GhanaRegionInfo[] = Object.values(GHANA_REGIONS);
+
 // Known towns, cities, and markets mapped to geographic coordinates
 export const GHANA_KNOWN_LOCATIONS: Record<string, [number, number]> = {
   // Greater Accra

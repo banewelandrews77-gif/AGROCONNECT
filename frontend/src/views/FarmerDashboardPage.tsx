@@ -23,7 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest, uploadProductImage } from '../api';
 import { Product, Order, Farmer, FarmerPaymentAccount } from '../types';
-import { GHANA_REGIONS } from '../utils/ghanaGeo';
+import { GHANA_REGIONS_LIST } from '../utils/ghanaGeo';
 
 export const FarmerDashboardPage: React.FC = () => {
   const { user } = useAuth();
@@ -55,6 +55,7 @@ export const FarmerDashboardPage: React.FC = () => {
   const [businessName, setBusinessName] = useState('');
 
   const fetchData = async () => {
+    if (!user) return;
     try {
       // 1. Get farmer profile
       const f = await apiRequest<Farmer>('/farmers/me');
@@ -71,14 +72,18 @@ export const FarmerDashboardPage: React.FC = () => {
       // 4. Get settlements
       const s = await apiRequest<any[]>(`/farmers/${f.id}/settlements`);
       setSettlements(s);
-    } catch (err) {
-      console.error('Error fetching farmer dashboard data:', err);
+    } catch (err: any) {
+      if (!err?.message?.includes('authenticated')) {
+        console.error('Error fetching farmer dashboard data:', err);
+      }
     }
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    if (user) {
+      fetchData();
+    }
+  }, [user]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -465,7 +470,7 @@ export const FarmerDashboardPage: React.FC = () => {
                     onChange={(e) => setFarmRegion(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                   >
-                    {GHANA_REGIONS.map((r) => (
+                    {GHANA_REGIONS_LIST.map((r) => (
                       <option key={r.name} value={r.name}>
                         {r.name} ({r.capital})
                       </option>

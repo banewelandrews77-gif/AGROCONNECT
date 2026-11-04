@@ -14,7 +14,7 @@ from app.schemas.delivery import (
     LocationEventCreate,
     LocationEventOut
 )
-from app.services.auth import get_current_user, require_roles
+from app.services.auth import get_current_user, get_optional_current_user, require_roles
 from app.services.audit import log_audit
 
 router = APIRouter(prefix="/deliveries", tags=["Deliveries"])
@@ -52,15 +52,22 @@ def format_delivery_out(d: Delivery) -> DeliveryOut:
 
 @router.get("", response_model=List[DeliveryOut])
 def list_deliveries(
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role == "admin":
+    if not current_user:
+        # Public / guest demonstration mode: return active or recent dispatches across Ghana
+        deliveries = db.query(Delivery).order_by(Delivery.updated_at.desc()).limit(20).all()
+    elif current_user.role == "admin":
         deliveries = db.query(Delivery).order_by(Delivery.updated_at.desc()).all()
     elif current_user.role == "delivery_agent":
         deliveries = db.query(Delivery).filter(
             (Delivery.delivery_agent_id == current_user.id) | (Delivery.delivery_agent_id == None)
         ).order_by(Delivery.updated_at.desc()).all()
+    elif current_user.role == "farmer":
+        deliveries = db.query(Delivery).join(Order).filter(
+            Order.farmer_id == current_user.farmer_profile.id
+        ).order_by(Delivery.updated_at.desc()).all() if current_user.farmer_profile else []
     else:
         # Buyer: gets deliveries for their own orders
         deliveries = db.query(Delivery).join(Order).filter(Order.buyer_id == current_user.id).all()

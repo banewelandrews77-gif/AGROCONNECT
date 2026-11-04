@@ -14,6 +14,7 @@ import {
   Filter
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
@@ -53,8 +54,10 @@ export const DeliveriesPage: React.FC = () => {
       if (data.length > 0 && !selectedDelivery) {
         setSelectedDelivery(data[0]);
       }
-    } catch (err) {
-      console.error('Failed to load deliveries:', err);
+    } catch (err: any) {
+      if (!err?.message?.includes('authenticated')) {
+        console.error('Failed to load deliveries:', err);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -234,8 +237,24 @@ export const DeliveriesPage: React.FC = () => {
           </div>
 
           <div className="text-right">
-            <span className="text-xs text-slate-400 block font-medium">Logged in Agent</span>
-            <span className="text-sm font-bold text-slate-800">{user?.full_name}</span>
+            <span className="text-xs text-slate-400 block font-medium">Logged in As</span>
+            {user ? (
+              <span className="text-sm font-bold text-slate-800">
+                {user.full_name} <span className="text-xs text-blue-600 font-semibold">({user.role})</span>
+              </span>
+            ) : (
+              <div className="flex items-center gap-2 mt-1">
+                <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full font-medium">
+                  Guest Demo Mode
+                </span>
+                <Link
+                  href="/login"
+                  className="text-xs font-bold text-blue-600 hover:text-blue-800 underline"
+                >
+                  Sign In
+                </Link>
+              </div>
+            )}
           </div>
         </div>
 
