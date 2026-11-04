@@ -37,4 +37,4 @@ class OTPVerification(Base):
         expiry = self.expires_at
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        return not self.is_verified and self.otp_code == code.strip() and now <= expiry
+        return self.otp_code == code.strip() and now <= expiry

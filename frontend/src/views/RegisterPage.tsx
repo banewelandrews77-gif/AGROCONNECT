@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Sprout, ShoppingCart, Truck, UserPlus, AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck, KeyRound, CheckCircle2 } from 'lucide-react';
 import { Link, useNavigate } from '../components/NavigationAdapter';
 import { useAuth } from '../context/AuthContext';
@@ -31,7 +31,8 @@ export const RegisterPage: React.FC = () => {
   const [isOtpVerified, setIsOtpVerified] = useState(false);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-  const [demoOtpHint, setDemoOtpHint] = useState<string | null>(null);
+  const [otpDeliveryMessage, setOtpDeliveryMessage] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   // Farmer-specific fields
   const [farmName, setFarmName] = useState('');
@@ -40,36 +41,47 @@ export const RegisterPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Send OTP
+  // Resend cooldown timer effect
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setResendCooldown((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  // Send OTP directly to user's mobile device via SMS or Email
   const handleSendOtp = async () => {
-    if (!email || !email.includes('@')) {
-      setErrorMsg('Please enter a valid email address first to receive your verification OTP.');
+    const targetIdentifier = email.trim().toLowerCase();
+    if (!targetIdentifier || !targetIdentifier.includes('@')) {
+      setErrorMsg('Please enter a valid email address first to receive your verification code on your mobile device or email.');
       return;
     }
     setErrorMsg('');
     setIsSendingOtp(true);
     try {
-      const res = await apiRequest<{ success: boolean; message: string; otp_code: string }>('/auth/send-otp', {
+      const res = await apiRequest<{ success: boolean; message: string; channel?: string; masked_identifier?: string }>('/auth/send-otp', {
         method: 'POST',
         body: JSON.stringify({
-          identifier: email.trim().toLowerCase(),
+          identifier: targetIdentifier,
           purpose: 'registration'
         })
       });
       setIsOtpSent(true);
-      setDemoOtpHint(res.otp_code);
-      toast.success(res.message, 'OTP Code Dispatched');
+      setOtpDeliveryMessage(res.message);
+      setResendCooldown(60);
+      toast.success(res.message, 'Code Dispatched');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to send verification OTP.');
+      setErrorMsg(err.message || 'Failed to dispatch verification code to your device.');
     } finally {
       setIsSendingOtp(false);
     }
   };
 
-  // Verify OTP
+  // Verify OTP received on device
   const handleVerifyOtp = async () => {
     if (!otpCode || otpCode.trim().length < 6) {
-      setErrorMsg('Please enter the 6-digit OTP code sent to your email.');
+      setErrorMsg('Please enter the 6-digit verification code received on your mobile device / email.');
       return;
     }
     setErrorMsg('');
@@ -84,7 +96,7 @@ export const RegisterPage: React.FC = () => {
         })
       });
       setIsOtpVerified(true);
-      toast.success('Your email has been verified successfully!', 'Verified');
+      toast.success('Your identity has been verified successfully from your device!', 'Device Verified');
     } catch (err: any) {
       setErrorMsg(err.message || 'Invalid or expired OTP code.');
     } finally {
@@ -255,7 +267,7 @@ export const RegisterPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-emerald-700" />
                 <span className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
-                  Mandatory OTP Email Verification
+                  Mobile Device / Email OTP Verification
                 </span>
               </div>
               {isOtpVerified && (
@@ -267,31 +279,36 @@ export const RegisterPage: React.FC = () => {
 
             {!isOtpVerified ? (
               <div className="space-y-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <button
                     type="button"
                     onClick={handleSendOtp}
-                    disabled={isSendingOtp || !email}
+                    disabled={isSendingOtp || !email || resendCooldown > 0}
                     className="bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white font-bold text-xs px-4 py-2 rounded-xl transition-colors shrink-0 shadow-xs cursor-pointer"
                   >
-                    {isSendingOtp ? 'Sending Code...' : isOtpSent ? 'Resend OTP' : 'Request OTP Code'}
+                    {isSendingOtp
+                      ? 'Dispatching Code...'
+                      : resendCooldown > 0
+                      ? `Resend in ${resendCooldown}s`
+                      : isOtpSent
+                      ? 'Resend Code'
+                      : 'Send Code to My Device'}
                   </button>
                   <span className="text-[11px] text-slate-500">
-                    {isOtpSent ? 'OTP sent! Check your inbox or enter code below.' : 'We will send a 6-digit code to verify ownership.'}
+                    {isOtpSent
+                      ? 'Code sent! Please check your mobile device (SMS/email app).'
+                      : 'We will send a 6-digit verification code to your device.'}
                   </span>
                 </div>
 
-                {/* Academic Testing / Defense Hint Banner */}
-                {demoOtpHint && (
-                  <div className="p-2.5 bg-white border border-emerald-300 rounded-xl text-emerald-900 text-xs flex items-center justify-between">
-                    <span>Ghana SMS/Email Gateway Code: <strong className="font-mono text-emerald-700 tracking-wider text-sm">{demoOtpHint}</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => setOtpCode(demoOtpHint)}
-                      className="text-[11px] text-emerald-700 font-bold underline hover:text-emerald-900"
-                    >
-                      Auto-fill
-                    </button>
+                {/* Delivery Notice */}
+                {isOtpSent && otpDeliveryMessage && (
+                  <div className="p-3 bg-white border border-emerald-300/80 rounded-xl text-emerald-900 text-xs flex items-start gap-2 shadow-xs">
+                    <span className="text-base leading-none">📱</span>
+                    <div className="flex-1">
+                      <p className="font-semibold text-emerald-950">{otpDeliveryMessage}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Open your email client or SMS inbox on your phone to retrieve your 6-digit code.</p>
+                    </div>
                   </div>
                 )}
 
@@ -300,9 +317,9 @@ export const RegisterPage: React.FC = () => {
                     <input
                       type="text"
                       maxLength={6}
-                      placeholder="Enter 6-digit OTP"
+                      placeholder="Enter 6-digit code"
                       value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                       className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white font-mono text-center tracking-widest text-sm w-44 focus:outline-emerald-600"
                     />
                     <button
@@ -311,14 +328,14 @@ export const RegisterPage: React.FC = () => {
                       disabled={isVerifyingOtp || otpCode.length < 6}
                       className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer shadow-xs"
                     >
-                      {isVerifyingOtp ? 'Verifying...' : 'Verify OTP'}
+                      {isVerifyingOtp ? 'Verifying...' : 'Verify Code'}
                     </button>
                   </div>
                 )}
               </div>
             ) : (
               <p className="text-xs text-emerald-800 font-medium">
-                ✓ Identity verified with one-time security code. Your account is protected.
+                ✓ Identity verified with one-time code received on your device. Your account is protected.
               </p>
             )}
           </div>

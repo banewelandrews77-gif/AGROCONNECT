@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -15,6 +16,7 @@ from app.services.auth import (
 )
 from app.services.audit import log_audit
 from app.services.crypto import encrypt_value, decrypt_value
+from app.services.otp_service import dispatch_otp
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -30,15 +32,18 @@ def send_otp(req: OTPRequest, request: Request, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(otp_record)
 
-    client_ip = request.client.host if request.client else "unknown"
-    log_audit(db, action="OTP_SENT", resource="auth/send-otp", ip_address=client_ip, details=f"OTP dispatched to {identifier} for {req.purpose}")
+    # Dispatch OTP directly to user's mobile device via SMS or Email
+    dispatch_res = dispatch_otp(identifier=identifier, otp_code=otp_record.otp_code, validity_minutes=10)
 
-    # In production, dispatch via SMS/Email gateway.
-    # In academic demonstration & testing mode, return code in response for seamless UI display & testing.
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(db, action="OTP_SENT", resource="auth/send-otp", ip_address=client_ip, details=f"OTP dispatched to {identifier} via {dispatch_res['channel']} for {req.purpose}")
+
+    channel_name = "SMS text message" if dispatch_res["channel"] == "sms" else "email inbox"
     return {
         "success": True,
-        "message": f"Verification OTP code sent to {identifier}. Valid for 10 minutes.",
-        "otp_code": otp_record.otp_code,
+        "message": f"Verification code sent to your mobile device via {channel_name} ({dispatch_res['masked_identifier']}). Please check your device.",
+        "channel": dispatch_res["channel"],
+        "masked_identifier": dispatch_res["masked_identifier"],
         "expires_at": otp_record.expires_at.isoformat()
     }
 
@@ -95,9 +100,31 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
     normalized_email = user_in.email.strip().lower()
 
     # Validate OTP verification for all roles (farmer, buyer, delivery_agent)
-    # Check if an OTP was verified for this email, or if a valid otp_code was passed directly
-    if user_in.otp_code:
-        otp_rec = (
+    now = datetime.now(timezone.utc)
+    is_otp_ok = False
+
+    # 1. Check if user already completed verification via /api/auth/verify-otp
+    verified_rec = (
+        db.query(OTPVerification)
+        .filter(
+            OTPVerification.identifier == normalized_email,
+            OTPVerification.purpose == "registration",
+            OTPVerification.is_verified == True
+        )
+        .order_by(OTPVerification.id.desc())
+        .first()
+    )
+    if verified_rec:
+        exp = verified_rec.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        # Allow grace period of 30 minutes after verification to complete registration form
+        if now <= exp + timedelta(minutes=30):
+            is_otp_ok = True
+
+    # 2. Check if an unverified OTP record matches the provided code directly
+    if not is_otp_ok and user_in.otp_code:
+        unverified_rec = (
             db.query(OTPVerification)
             .filter(
                 OTPVerification.identifier == normalized_email,
@@ -106,28 +133,16 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
             .order_by(OTPVerification.id.desc())
             .first()
         )
-        if not otp_rec or not otp_rec.is_valid(user_in.otp_code):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid or expired OTP verification code. Please request an OTP and verify your account."
-            )
-        otp_rec.is_verified = True
-    else:
-        # Check if verified recently
-        verified_rec = (
-            db.query(OTPVerification)
-            .filter(
-                OTPVerification.identifier == normalized_email,
-                OTPVerification.purpose == "registration",
-                OTPVerification.is_verified == True
-            )
-            .first()
+        if unverified_rec and unverified_rec.is_valid(user_in.otp_code):
+            unverified_rec.is_verified = True
+            db.commit()
+            is_otp_ok = True
+
+    if not is_otp_ok:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired OTP verification code. Please request an OTP and verify your account."
         )
-        if not verified_rec:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Security Verification: Please verify your email with a one-time OTP code before creating an account."
-            )
 
     # Validate existing email (case-insensitive)
     existing_user = db.query(User).filter(func.lower(User.email) == normalized_email).first()

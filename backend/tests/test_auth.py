@@ -1,14 +1,28 @@
-from app.models import User
+from app.models import User, OTPVerification
 from app.services.crypto import is_encrypted
 
-def test_otp_request_and_verify(client):
+def get_db_otp(db_session, identifier: str) -> str:
+    rec = (
+        db_session.query(OTPVerification)
+        .filter(OTPVerification.identifier == identifier.strip().lower())
+        .order_by(OTPVerification.id.desc())
+        .first()
+    )
+    return rec.otp_code if rec else ""
+
+def test_otp_request_and_verify(client, db_session):
     email = "test.otp@agroconnect.com"
-    # Send OTP
+    # Send OTP (dispatched to mobile device / email without leaking code in response)
     res_send = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
     assert res_send.status_code == 200
     otp_data = res_send.json()
-    assert "otp_code" in otp_data
-    code = otp_data["otp_code"]
+    assert otp_data["success"] is True
+    assert "otp_code" not in otp_data  # Verified: code is not generated on site / leaked in API response
+    assert "masked_identifier" in otp_data
+
+    # Retrieve code sent to user's device from database
+    code = get_db_otp(db_session, email)
+    assert len(code) == 6
 
     # Verify OTP
     res_verify = client.post("/api/auth/verify-otp", json={"identifier": email, "otp_code": code, "purpose": "registration"})
@@ -28,11 +42,11 @@ def test_register_requires_otp(client):
     assert response.status_code == 400
     assert "OTP" in response.json()["detail"]
 
-def test_farmer_registration_requires_national_id(client):
+def test_farmer_registration_requires_national_id(client, db_session):
     email = "farmer.noid@agroconnect.com"
-    # Request OTP first
-    res_otp = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
-    code = res_otp.json()["otp_code"]
+    # Request OTP to device
+    client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
+    code = get_db_otp(db_session, email)
 
     # Registration without national_id should fail
     payload = {
@@ -47,10 +61,10 @@ def test_farmer_registration_requires_national_id(client):
     assert response.status_code == 400
     assert "National ID" in response.json()["detail"]
 
-def test_delivery_agent_registration_requires_national_id(client):
+def test_delivery_agent_registration_requires_national_id(client, db_session):
     email = "agent.noid@agroconnect.com"
-    res_otp = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
-    code = res_otp.json()["otp_code"]
+    client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
+    code = get_db_otp(db_session, email)
 
     payload = {
         "full_name": "Agent Without ID",
@@ -66,8 +80,8 @@ def test_delivery_agent_registration_requires_national_id(client):
 
 def test_register_new_user_with_encryption(client, db_session):
     email = "kweku.baah@agroconnect.com"
-    res_otp = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
-    code = res_otp.json()["otp_code"]
+    client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
+    code = get_db_otp(db_session, email)
 
     payload = {
         "full_name": "Kweku Baah",
@@ -97,10 +111,10 @@ def test_register_new_user_with_encryption(client, db_session):
     assert is_encrypted(user_in_db.location)
     assert is_encrypted(user_in_db.national_id)
 
-def test_register_duplicate_email(client):
+def test_register_duplicate_email(client, db_session):
     email = "kweku.baah@agroconnect.com"
-    res_otp = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
-    code = res_otp.json()["otp_code"]
+    client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
+    code = get_db_otp(db_session, email)
 
     payload = {
         "full_name": "Duplicate User",
@@ -138,10 +152,10 @@ def test_get_me_authenticated(client, buyer_token, test_users):
     assert response.status_code == 200
     assert response.json()["email"] == test_users["buyer"].email
 
-def test_public_admin_registration_forbidden(client):
+def test_public_admin_registration_forbidden(client, db_session):
     email = "intruder@agroconnect.com"
-    res_otp = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
-    code = res_otp.json()["otp_code"]
+    client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
+    code = get_db_otp(db_session, email)
 
     payload = {
         "full_name": "Intruder User",
@@ -155,10 +169,10 @@ def test_public_admin_registration_forbidden(client):
     assert response.status_code == 403
     assert "Administrator" in response.json()["detail"]
 
-def test_login_case_insensitive_and_whitespace_tolerant(client):
+def test_login_case_insensitive_and_whitespace_tolerant(client, db_session):
     email = "kwabena.farmer@agroconnect.com"
-    res_otp = client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
-    code = res_otp.json()["otp_code"]
+    client.post("/api/auth/send-otp", json={"identifier": email, "purpose": "registration"})
+    code = get_db_otp(db_session, email)
 
     # Register with mixed case and leading/trailing spaces
     reg_payload = {
