@@ -2,11 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Search, Sparkles, RefreshCw, Globe2, ShieldCheck, Truck, Zap,
-  ArrowRight, TrendingUp, Leaf, ChevronRight, Star,
-  MessageSquare, Phone, Bot, MapPin, Navigation, Calculator,
-  Wallet, BadgeCheck, Heart, Bell, BarChart2, Users, Package,
-  Handshake, PiggyBank, ClipboardList, Megaphone,
+  Search, Sparkles, RefreshCw, Globe2, ShieldCheck, Truck,
+  ArrowRight, TrendingUp, Leaf, ChevronRight, BadgeCheck, Bot,
 } from 'lucide-react';
 import { Product } from '../types';
 import { apiRequest } from '../api';
@@ -53,112 +50,7 @@ const FEATURES = [
   },
 ];
 
-/* ─── Full feature showcase grouped by category ──────────────── */
-const FEATURE_GROUPS = [
-  {
-    category: 'Core Marketplace',
-    color: 'emerald',
-    items: [
-      { icon: <Leaf className="w-4 h-4" />, label: 'Smart Product Marketplace' },
-      { icon: <Zap className="w-4 h-4" />, label: 'Live Produce Availability' },
-      { icon: <BadgeCheck className="w-4 h-4" />, label: 'Verified Farmer Badges' },
-      { icon: <MessageSquare className="w-4 h-4" />, label: 'In-App Chat' },
-      { icon: <Phone className="w-4 h-4" />, label: 'One-Tap Call & WhatsApp' },
-    ],
-  },
-  {
-    category: 'AI-Powered Features',
-    color: 'purple',
-    items: [
-      { icon: <TrendingUp className="w-4 h-4" />, label: 'AI Market Price Predictor' },
-      { icon: <Bot className="w-4 h-4" />, label: 'AI Crop Recommendation' },
-      { icon: <BarChart2 className="w-4 h-4" />, label: 'AI Demand Forecasting' },
-      { icon: <Sparkles className="w-4 h-4" />, label: 'AI Product Recommendations' },
-    ],
-  },
-  {
-    category: 'Location & Mapping',
-    color: 'blue',
-    items: [
-      { icon: <MapPin className="w-4 h-4" />, label: 'GPS Farm Locations' },
-      { icon: <Globe2 className="w-4 h-4" />, label: 'Nearby Produce Search' },
-      { icon: <Navigation className="w-4 h-4" />, label: 'Route Optimisation' },
-    ],
-  },
-  {
-    category: 'Logistics & Delivery',
-    color: 'orange',
-    items: [
-      { icon: <ClipboardList className="w-4 h-4" />, label: 'Transport Booking' },
-      { icon: <Truck className="w-4 h-4" />, label: 'Delivery Tracking' },
-      { icon: <Calculator className="w-4 h-4" />, label: 'Transport Cost Calculator' },
-    ],
-  },
-  {
-    category: 'Payments',
-    color: 'green',
-    items: [
-      { icon: <Phone className="w-4 h-4" />, label: 'Mobile Money Integration' },
-      { icon: <ShieldCheck className="w-4 h-4" />, label: 'Escrow Payment System' },
-      { icon: <Wallet className="w-4 h-4" />, label: 'Digital Wallet' },
-    ],
-  },
-  {
-    category: 'Trust & Reputation',
-    color: 'yellow',
-    items: [
-      { icon: <Star className="w-4 h-4" />, label: 'Ratings & Reviews' },
-      { icon: <ClipboardList className="w-4 h-4" />, label: 'Transaction History' },
-      { icon: <Handshake className="w-4 h-4" />, label: 'Dispute Resolution' },
-    ],
-  },
-  {
-    category: 'Buyer Engagement',
-    color: 'pink',
-    items: [
-      { icon: <Heart className="w-4 h-4" />, label: 'Favourite Farmers' },
-      { icon: <Bell className="w-4 h-4" />, label: 'Price Alerts' },
-      { icon: <Package className="w-4 h-4" />, label: 'Bulk Purchase Requests' },
-    ],
-  },
-  {
-    category: 'Notifications & Marketing',
-    color: 'indigo',
-    items: [
-      { icon: <Bell className="w-4 h-4" />, label: 'Smart Notifications' },
-      { icon: <Megaphone className="w-4 h-4" />, label: 'Seasonal Campaigns' },
-    ],
-  },
-  {
-    category: 'Analytics Dashboard',
-    color: 'teal',
-    items: [
-      { icon: <BarChart2 className="w-4 h-4" />, label: 'Sales Analytics' },
-      { icon: <PiggyBank className="w-4 h-4" />, label: 'Earnings Tracking' },
-      { icon: <Users className="w-4 h-4" />, label: 'Buyer Insights' },
-    ],
-  },
-  {
-    category: 'Competitive Advantage',
-    color: 'rose',
-    items: [
-      { icon: <Handshake className="w-4 h-4" />, label: 'Buyer Request Marketplace' },
-    ],
-  },
-];
 
-const GROUP_COLORS: Record<string, { bg: string; text: string; border: string; badge: string }> = {
-  emerald: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', badge: 'bg-emerald-600' },
-  purple:  { bg: 'bg-purple-50',  text: 'text-purple-700',  border: 'border-purple-200',  badge: 'bg-purple-600'  },
-  blue:    { bg: 'bg-blue-50',    text: 'text-blue-700',    border: 'border-blue-200',    badge: 'bg-blue-600'    },
-  orange:  { bg: 'bg-orange-50',  text: 'text-orange-700',  border: 'border-orange-200',  badge: 'bg-orange-500'  },
-  green:   { bg: 'bg-green-50',   text: 'text-green-700',   border: 'border-green-200',   badge: 'bg-green-600'   },
-  yellow:  { bg: 'bg-yellow-50',  text: 'text-yellow-700',  border: 'border-yellow-200',  badge: 'bg-yellow-500'  },
-  pink:    { bg: 'bg-pink-50',    text: 'text-pink-700',    border: 'border-pink-200',    badge: 'bg-pink-500'    },
-  indigo:  { bg: 'bg-indigo-50',  text: 'text-indigo-700',  border: 'border-indigo-200',  badge: 'bg-indigo-600'  },
-  teal:    { bg: 'bg-teal-50',    text: 'text-teal-700',    border: 'border-teal-200',    badge: 'bg-teal-600'    },
-  rose:    { bg: 'bg-rose-50',    text: 'text-rose-700',    border: 'border-rose-200',    badge: 'bg-rose-600'    },
-};
 
 /* ─── Stats ───────────────────────────────────────────────────── */
 const STATS = [
@@ -302,43 +194,6 @@ export const MarketplacePage: React.FC = () => {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── FULL FEATURE SHOWCASE ─────────────────────────────────── */}
-      <section className="bg-slate-50 border-b border-slate-100 py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              Everything You Need, Built In
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              A complete farm-to-buyer ecosystem — from AI tools to payments and logistics.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {FEATURE_GROUPS.map((group) => {
-              const c = GROUP_COLORS[group.color];
-              return (
-                <div key={group.category} className={`rounded-2xl border ${c.border} ${c.bg} p-4`}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`w-2 h-2 rounded-full ${c.badge}`} />
-                    <h3 className={`text-xs font-extrabold uppercase tracking-wide ${c.text}`}>
-                      {group.category}
-                    </h3>
-                  </div>
-                  <ul className="space-y-2">
-                    {group.items.map((item) => (
-                      <li key={item.label} className="flex items-center gap-2">
-                        <span className={`shrink-0 ${c.text}`}>{item.icon}</span>
-                        <span className="text-xs text-slate-700 font-medium">{item.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
           </div>
         </div>
       </section>
