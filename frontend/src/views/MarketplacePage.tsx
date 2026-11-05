@@ -2,35 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Search,
-  Sparkles,
-  RefreshCw,
-  Globe2,
-  ShieldCheck,
-  Truck,
-  Zap,
-  ArrowRight,
-  TrendingUp,
-  Leaf,
-  ChevronRight,
-  Star,
-  MessageSquare,
-  Phone,
-  Bot,
-  MapPin,
-  Navigation,
-  Calculator,
-  Wallet,
-  BadgeCheck,
-  Heart,
-  Bell,
-  BarChart2,
-  Users,
-  Package,
-  Handshake,
-  PiggyBank,
-  ClipboardList,
-  Megaphone,
+  Search, Sparkles, RefreshCw, Globe2, ShieldCheck, Truck, Zap,
+  ArrowRight, TrendingUp, Leaf, ChevronRight, Star,
+  MessageSquare, Phone, Bot, MapPin, Navigation, Calculator,
+  Wallet, BadgeCheck, Heart, Bell, BarChart2, Users, Package,
+  Handshake, PiggyBank, ClipboardList, Megaphone,
 } from 'lucide-react';
 import { Product } from '../types';
 import { apiRequest } from '../api';
@@ -39,7 +15,7 @@ import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { GHANA_REGIONS } from '../utils/ghanaGeo';
 import { Link } from '../components/NavigationAdapter';
 
-/* ─── Category config ──────────────────────────────────────────── */
+/* ─── Category config ─────────────────────────────────────────── */
 const CATEGORIES = [
   { label: 'All', emoji: '🛒' },
   { label: 'Tubers & Roots', emoji: '🥔' },
@@ -49,7 +25,7 @@ const CATEGORIES = [
   { label: 'Spices', emoji: '🌶️' },
 ];
 
-/* ─── Top 4 highlight cards (already live) ─────────────────────── */
+/* ─── Top 4 highlight cards ───────────────────────────────────── */
 const FEATURES = [
   {
     icon: <BadgeCheck className="w-6 h-6" />,
@@ -77,7 +53,7 @@ const FEATURES = [
   },
 ];
 
-/* ─── Full feature showcase grouped by category ─────────────────── */
+/* ─── Full feature showcase grouped by category ──────────────── */
 const FEATURE_GROUPS = [
   {
     category: 'Core Marketplace',
@@ -184,12 +160,12 @@ const GROUP_COLORS: Record<string, { bg: string; text: string; border: string; b
   rose:    { bg: 'bg-rose-50',    text: 'text-rose-700',    border: 'border-rose-200',    badge: 'bg-rose-600'    },
 };
 
-/* ─── Stats ────────────────────────────────────────────────────── */
+/* ─── Stats ───────────────────────────────────────────────────── */
 const STATS = [
   { value: '500+', label: 'Verified Farmers' },
-  { value: '16', label: 'Ghana Regions' },
-  { value: 'GHS', label: 'Paystack Secured' },
-  { value: 'AI', label: 'Smart Matching' },
+  { value: '16',   label: 'Ghana Regions' },
+  { value: 'GHS',  label: 'Paystack Secured' },
+  { value: 'AI',   label: 'Smart Matching' },
 ];
 
 /* ═══════════════════════════════════════════════════════════════ */
@@ -199,13 +175,11 @@ export const MarketplacePage: React.FC = () => {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Filters
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [selectedRegion, setSelectedRegion] = useState('All');
   const [maxPrice, setMaxPrice] = useState<number>(400);
 
-  /* ─── Data fetching ──────────────────────────────────────────── */
   const fetchProducts = async () => {
     setIsLoading(true);
     try {
@@ -214,7 +188,6 @@ export const MarketplacePage: React.FC = () => {
       if (category !== 'All') queryParams.append('category', category);
       if (selectedRegion !== 'All') queryParams.append('location', selectedRegion);
       if (maxPrice < 400) queryParams.append('max_price', maxPrice.toString());
-
       const data = await apiRequest<Product[]>(`/products?${queryParams.toString()}`);
       setProducts(data);
     } catch (err) {
@@ -233,13 +206,8 @@ export const MarketplacePage: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    fetchProducts();
-  }, [category, selectedRegion, maxPrice]);
-
-  useEffect(() => {
-    fetchRecommendations();
-  }, []);
+  useEffect(() => { fetchProducts(); }, [category, selectedRegion, maxPrice]);
+  useEffect(() => { fetchRecommendations(); }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,29 +221,22 @@ export const MarketplacePage: React.FC = () => {
     setMaxPrice(400);
   };
 
-  /* ─── Active filter count ────────────────────────────────────── */
   const activeFilters =
     (category !== 'All' ? 1 : 0) +
     (selectedRegion !== 'All' ? 1 : 0) +
     (maxPrice < 400 ? 1 : 0);
 
-  /* ═══ RENDER ══════════════════════════════════════════════════ */
   return (
     <div className="min-h-screen bg-slate-50 pb-20 md:pb-0">
 
-      {/* ══════════════════════════════════════════════════════════
-          HERO SECTION
-      ══════════════════════════════════════════════════════════ */}
+      {/* ── HERO ─────────────────────────────────────────────────── */}
       <section className="relative bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 text-white overflow-hidden">
-        {/* Background texture */}
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:20px_20px]" />
-        {/* Decorative blobs */}
         <div className="absolute -top-10 -right-10 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl" />
         <div className="absolute -bottom-8 -left-8 w-40 h-40 bg-teal-400/10 rounded-full blur-3xl" />
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 sm:py-3">
           <div className="max-w-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            {/* Left: text */}
             <div>
               <h1 className="text-base sm:text-xl font-extrabold tracking-tight leading-snug">
                 Fresh Farm Produce,{' '}
@@ -285,28 +246,24 @@ export const MarketplacePage: React.FC = () => {
                 Verified farmers · 16 regions · GPS delivery · Paystack secured
               </p>
             </div>
-
-            {/* Right: CTA buttons */}
             <div className="flex flex-row gap-2 shrink-0">
               <button
                 onClick={() => document.getElementById('marketplace-grid')?.scrollIntoView({ behavior: 'smooth' })}
                 className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-3.5 py-1.5 rounded-lg text-[11px] shadow-md transition-all"
               >
-                Shop Now
-                <ArrowRight className="w-3 h-3" />
+                Shop Now <ArrowRight className="w-3 h-3" />
               </button>
               <Link
                 to="/register"
                 className="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold px-3.5 py-1.5 rounded-lg text-[11px] transition-all"
               >
-                Sell Here
-                <Leaf className="w-3 h-3" />
+                Sell Here <Leaf className="w-3 h-3" />
               </Link>
             </div>
           </div>
         </div>
 
-        {/* Search bar — overlapping card */}
+        {/* Search bar */}
         <div className="relative z-10 max-w-xl mx-auto px-4 sm:px-6 pb-0 -mb-5">
           <form onSubmit={handleSearchSubmit}>
             <div className="bg-white rounded-lg shadow-xl shadow-emerald-900/30 flex items-center gap-2 p-1.5 border border-slate-200">
@@ -327,56 +284,10 @@ export const MarketplacePage: React.FC = () => {
             </div>
           </form>
         </div>
-
         <div className="h-7" />
       </section>
 
-      {/* ══════════════════════════════════════════════════════════
-          FULL FEATURE SHOWCASE
-      ══════════════════════════════════════════════════════════ */}
-      <section className="bg-slate-50 border-b border-slate-100 py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              Everything You Need, Built In
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              A complete farm-to-buyer ecosystem — from AI tools to payments and logistics.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {FEATURE_GROUPS.map((group) => {
-              const c = GROUP_COLORS[group.color];
-              return (
-                <div
-                  key={group.category}
-                  className={`rounded-2xl border ${c.border} ${c.bg} p-4`}
-                >
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`w-2 h-2 rounded-full ${c.badge}`} />
-                    <h3 className={`text-xs font-extrabold uppercase tracking-wide ${c.text}`}>
-                      {group.category}
-                    </h3>
-                  </div>
-                  <ul className="space-y-2">
-                    {group.items.map((item) => (
-                      <li key={item.label} className="flex items-center gap-2">
-                        <span className={`shrink-0 ${c.text}`}>{item.icon}</span>
-                        <span className="text-xs text-slate-700 font-medium">{item.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* ══════════════════════════════════════════════════════════
-          FEATURES STRIP (why AgroConnect)
-      ══════════════════════════════════════════════════════════ */}
+      {/* ── 4-CARD FEATURES STRIP ────────────────────────────────── */}
       <section className="bg-white border-b border-slate-100 mt-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
@@ -395,9 +306,7 @@ export const MarketplacePage: React.FC = () => {
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════
-          FULL FEATURE SHOWCASE
-      ══════════════════════════════════════════════════════════ */}
+      {/* ── FULL FEATURE SHOWCASE ─────────────────────────────────── */}
       <section className="bg-slate-50 border-b border-slate-100 py-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-8">
@@ -408,15 +317,11 @@ export const MarketplacePage: React.FC = () => {
               A complete farm-to-buyer ecosystem — from AI tools to payments and logistics.
             </p>
           </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {FEATURE_GROUPS.map((group) => {
               const c = GROUP_COLORS[group.color];
               return (
-                <div
-                  key={group.category}
-                  className={`rounded-2xl border ${c.border} ${c.bg} p-4`}
-                >
+                <div key={group.category} className={`rounded-2xl border ${c.border} ${c.bg} p-4`}>
                   <div className="flex items-center gap-2 mb-3">
                     <span className={`w-2 h-2 rounded-full ${c.badge}`} />
                     <h3 className={`text-xs font-extrabold uppercase tracking-wide ${c.text}`}>
@@ -438,14 +343,12 @@ export const MarketplacePage: React.FC = () => {
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════
-          MAIN MARKETPLACE CONTENT
-      ══════════════════════════════════════════════════════════ */}
+      {/* ── MARKETPLACE CONTENT ───────────────────────────────────── */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7" id="marketplace-grid">
 
-        {/* ── AI Recommendations ────────────────────────────────── */}
+        {/* AI Recommendations */}
         {recommendations.length > 0 && (
-          <section className="mb-14">
+          <section className="mb-10">
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm">
@@ -463,7 +366,6 @@ export const MarketplacePage: React.FC = () => {
                 View all <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
-
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
               {recommendations.map((prod) => (
                 <ProductCard key={`rec-${prod.id}`} product={prod} onSelect={setSelectedProduct} />
@@ -472,45 +374,7 @@ export const MarketplacePage: React.FC = () => {
           </section>
         )}
 
-        {/* -- FULL FEATURE SHOWCASE -- */}
-        <section className="bg-slate-50 rounded-2xl border border-slate-100 py-8 mb-8">
-          <div className="text-center mb-6">
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-              Everything You Need, Built In
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              A complete farm-to-buyer ecosystem — from AI tools to payments and logistics.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 px-2">
-            {FEATURE_GROUPS.map((group) => {
-              const c = GROUP_COLORS[group.color];
-              return (
-                <div
-                  key={group.category}
-                  className={`rounded-2xl border ${c.border} ${c.bg} p-4`}
-                >
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`w-2 h-2 rounded-full ${c.badge}`} />
-                    <h3 className={`text-xs font-extrabold uppercase tracking-wide ${c.text}`}>
-                      {group.category}
-                    </h3>
-                  </div>
-                  <ul className="space-y-2">
-                    {group.items.map((item) => (
-                      <li key={item.label} className="flex items-center gap-2">
-                        <span className={`shrink-0 ${c.text}`}>{item.icon}</span>
-                        <span className="text-xs text-slate-700 font-medium">{item.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ── Category Quick-Access ─────────────────────────────── */}
+        {/* Category Pills */}
         <section className="mb-6">
           <h2 className="text-base font-extrabold text-slate-900 mb-4">Browse by Category</h2>
           <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
@@ -531,50 +395,7 @@ export const MarketplacePage: React.FC = () => {
           </div>
         </section>
 
-      {/* ══════════════════════════════════════════════════════════
-          FULL FEATURE SHOWCASE
-      ══════════════════════════════════════════════════════════ */}
-      <section className="bg-slate-50 border-b border-slate-100 py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              Everything You Need, Built In
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              A complete farm-to-buyer ecosystem — from AI tools to payments and logistics.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {FEATURE_GROUPS.map((group) => {
-              const c = GROUP_COLORS[group.color];
-              return (
-                <div
-                  key={group.category}
-                  className={`rounded-2xl border ${c.border} ${c.bg} p-4`}
-                >
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`w-2 h-2 rounded-full ${c.badge}`} />
-                    <h3 className={`text-xs font-extrabold uppercase tracking-wide ${c.text}`}>
-                      {group.category}
-                    </h3>
-                  </div>
-                  <ul className="space-y-2">
-                    {group.items.map((item) => (
-                      <li key={item.label} className="flex items-center gap-2">
-                        <span className={`shrink-0 ${c.text}`}>{item.icon}</span>
-                        <span className="text-xs text-slate-700 font-medium">{item.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-        {/* ── Region Filter ─────────────────────────────────────── */}
+        {/* Region Filter */}
         <section className="mb-6">
           <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
             <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5 shrink-0">
@@ -607,54 +428,11 @@ export const MarketplacePage: React.FC = () => {
           </div>
         </section>
 
-      {/* ══════════════════════════════════════════════════════════
-          FULL FEATURE SHOWCASE
-      ══════════════════════════════════════════════════════════ */}
-      <section className="bg-slate-50 border-b border-slate-100 py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              Everything You Need, Built In
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              A complete farm-to-buyer ecosystem — from AI tools to payments and logistics.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {FEATURE_GROUPS.map((group) => {
-              const c = GROUP_COLORS[group.color];
-              return (
-                <div
-                  key={group.category}
-                  className={`rounded-2xl border ${c.border} ${c.bg} p-4`}
-                >
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`w-2 h-2 rounded-full ${c.badge}`} />
-                    <h3 className={`text-xs font-extrabold uppercase tracking-wide ${c.text}`}>
-                      {group.category}
-                    </h3>
-                  </div>
-                  <ul className="space-y-2">
-                    {group.items.map((item) => (
-                      <li key={item.label} className="flex items-center gap-2">
-                        <span className={`shrink-0 ${c.text}`}>{item.icon}</span>
-                        <span className="text-xs text-slate-700 font-medium">{item.label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-        {/* ── Filter Bar ───────────────────────────────────────────── */}
+        {/* Filter bar */}
         <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
           <div className="flex items-center gap-3 flex-wrap">
             <h2 className="text-lg font-extrabold text-slate-900">
-              {category === 'All' ? 'All Listings' : `${category}`}
+              {category === 'All' ? 'All Listings' : category}
               <span className="ml-2 text-sm font-semibold text-slate-400">({products.length})</span>
             </h2>
             {activeFilters > 0 && (
@@ -663,37 +441,28 @@ export const MarketplacePage: React.FC = () => {
               </span>
             )}
           </div>
-
           <div className="flex items-center gap-4 flex-wrap">
-            {/* Price Slider */}
             <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs">
               <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Max Price:</span>
               <span className="text-xs font-extrabold text-emerald-700">GH₵{maxPrice}</span>
               <input
-                type="range"
-                min="20"
-                max="400"
-                step="10"
-                value={maxPrice}
+                type="range" min="20" max="400" step="10" value={maxPrice}
                 onChange={(e) => setMaxPrice(Number(e.target.value))}
                 className="w-20 accent-emerald-600 cursor-pointer"
               />
             </div>
-
-            {/* Reset */}
             {activeFilters > 0 && (
               <button
                 onClick={resetFilters}
                 className="text-xs text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1 hover:underline"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Reset
+                <RefreshCw className="w-3.5 h-3.5" /> Reset
               </button>
             )}
           </div>
         </div>
 
-        {/* ── Product Grid ─────────────────────────────────────────── */}
+        {/* Product Grid */}
         {isLoading ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -712,13 +481,11 @@ export const MarketplacePage: React.FC = () => {
             <div className="w-20 h-20 rounded-3xl bg-emerald-50 text-emerald-500 flex items-center justify-center mx-auto mb-5">
               <Sparkles className="w-10 h-10" />
             </div>
-            <h3 className="font-extrabold text-slate-800 text-xl mb-2">
-              No produce found
-            </h3>
+            <h3 className="font-extrabold text-slate-800 text-xl mb-2">No produce found</h3>
             <p className="text-sm text-slate-500 max-w-sm mx-auto leading-relaxed mb-6">
               {activeFilters > 0
                 ? 'Try adjusting your filters to see more listings from farmers across Ghana.'
-                : 'The marketplace is fresh and ready. Register as a farmer to publish your first produce listing.'}
+                : 'The marketplace is fresh and ready. Register as a farmer to publish your first listing.'}
             </p>
             <div className="flex justify-center gap-3">
               {activeFilters > 0 ? (
@@ -730,16 +497,10 @@ export const MarketplacePage: React.FC = () => {
                 </button>
               ) : (
                 <>
-                  <Link
-                    to="/register"
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-6 py-2.5 rounded-xl shadow-sm transition-colors"
-                  >
+                  <Link to="/register" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-6 py-2.5 rounded-xl shadow-sm transition-colors">
                     Register as Farmer
                   </Link>
-                  <Link
-                    to="/login"
-                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-6 py-2.5 rounded-xl transition-colors"
-                  >
+                  <Link to="/login" className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-6 py-2.5 rounded-xl transition-colors">
                     Sign In
                   </Link>
                 </>
@@ -754,7 +515,7 @@ export const MarketplacePage: React.FC = () => {
           </div>
         )}
 
-        {/* ── Bottom Trust Strip ───────────────────────────────────── */}
+        {/* Bottom CTA */}
         {!isLoading && products.length > 0 && (
           <div className="mt-16 bg-gradient-to-br from-emerald-900 to-teal-900 rounded-3xl p-8 text-white text-center">
             <h3 className="text-xl font-extrabold mb-2">Ready to sell your harvest?</h3>
@@ -763,20 +524,15 @@ export const MarketplacePage: React.FC = () => {
             </p>
             <Link
               to="/register"
-              className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-7 py-3 rounded-2xl text-sm transition-all hover:scale-105 active:scale-95 shadow-lg shadow-emerald-900/40"
+              className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-7 py-3 rounded-2xl text-sm transition-all hover:scale-105 active:scale-95 shadow-lg"
             >
-              Start Selling Today
-              <ArrowRight className="w-4 h-4" />
+              Start Selling Today <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         )}
       </div>
 
-      {/* Product Modal */}
-      <ProductDetailsModal
-        product={selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-      />
+      <ProductDetailsModal product={selectedProduct} onClose={() => setSelectedProduct(null)} />
     </div>
   );
 };
