@@ -35,9 +35,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const userData = await apiRequest<User>('/auth/me');
           setUser(userData);
-        } catch (error) {
-          console.error("Token invalid, logging out:", error);
-          logout();
+        } catch {
+          // Token is expired or invalid — silently clear it and treat as logged out
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('agroconnect_token');
+          }
+          setToken(null);
+          setUser(null);
         }
       }
       setIsLoading(false);
