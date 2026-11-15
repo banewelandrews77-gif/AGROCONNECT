@@ -71,7 +71,7 @@ export const Navbar: React.FC = () => {
               AGRO<span className="text-emerald-600">CONNECT</span>
             </div>
             <p className="text-[10px] text-slate-500 font-medium leading-none hidden sm:block">
-              Western Region Digital Farm Market
+              Ghana's Farm-to-Buyer Marketplace
             </p>
           </div>
         </Link>
