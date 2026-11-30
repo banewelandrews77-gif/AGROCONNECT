@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
-from app.models.order import Order
+from app.models.order import Order, OrderItem
+from app.models.farmer import Farmer
 from app.models.delivery import Delivery, LocationEvent
 from app.schemas.delivery import (
     DeliveryOut,
@@ -70,12 +71,28 @@ def list_deliveries(
             (Delivery.delivery_agent_id == current_user.id) | (Delivery.delivery_agent_id == None)
         ).order_by(Delivery.updated_at.desc()).all()
     elif current_user.role == "farmer":
-        deliveries = db.query(Delivery).join(Order).filter(
-            Order.farmer_id == current_user.farmer_profile.id
-        ).order_by(Delivery.updated_at.desc()).all() if current_user.farmer_profile else []
+        farmer = db.query(Farmer).filter(Farmer.user_id == current_user.id).first()
+        if not farmer:
+            deliveries = []
+        else:
+            deliveries = (
+                db.query(Delivery)
+                .join(Order, Delivery.order_id == Order.id)
+                .join(OrderItem, Order.id == OrderItem.order_id)
+                .filter(OrderItem.farmer_id == farmer.id)
+                .distinct()
+                .order_by(Delivery.updated_at.desc())
+                .all()
+            )
     else:
         # Buyer: gets deliveries for their own orders
-        deliveries = db.query(Delivery).join(Order).filter(Order.buyer_id == current_user.id).all()
+        deliveries = (
+            db.query(Delivery)
+            .join(Order, Delivery.order_id == Order.id)
+            .filter(Order.buyer_id == current_user.id)
+            .order_by(Delivery.updated_at.desc())
+            .all()
+        )
 
     return [format_delivery_out(d) for d in deliveries]
 

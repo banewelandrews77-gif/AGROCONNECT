@@ -57,14 +57,16 @@ export const DeliveriesPage: React.FC = () => {
     setIsLoading(true);
     try {
       const data = await apiRequest<Delivery[]>('/deliveries');
-      setDeliveries(data);
-      if (data.length > 0 && !selectedDelivery) {
-        setSelectedDelivery(data[0]);
+      const safeDeliveries = Array.isArray(data) ? data : [];
+      setDeliveries(safeDeliveries);
+      if (safeDeliveries.length > 0 && !selectedDelivery) {
+        setSelectedDelivery(safeDeliveries[0]);
       }
     } catch (err: any) {
       if (!err?.message?.includes('authenticated')) {
         console.error('Failed to load transporter dispatches:', err);
       }
+      setDeliveries([]);
     } finally {
       setIsLoading(false);
     }
