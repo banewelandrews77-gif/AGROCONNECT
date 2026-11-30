@@ -30,7 +30,7 @@ export const LoginPage: React.FC = () => {
       // Route intelligently based on role
       if (loggedInUser.role === 'admin') navigate('/admin');
       else if (loggedInUser.role === 'farmer') navigate('/farmer');
-      else if (loggedInUser.role === 'delivery_agent') navigate('/deliveries');
+      else if (loggedInUser.role === 'delivery_agent' || loggedInUser.role === 'transporter') navigate('/deliveries');
       else navigate('/');
     } catch (err: any) {
       setErrorMsg(err.message || 'Invalid email or password. Please verify your credentials.');

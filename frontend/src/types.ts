@@ -1,4 +1,4 @@
-export type UserRole = 'farmer' | 'buyer' | 'delivery_agent' | 'admin';
+export type UserRole = 'farmer' | 'buyer' | 'delivery_agent' | 'transporter' | 'admin';
 
 export interface User {
   id: number;
@@ -128,6 +128,9 @@ export interface Delivery {
   delivery_agent_id?: number;
   delivery_agent_name?: string;
   delivery_agent_phone?: string;
+  transporter_id?: number;
+  transporter_name?: string;
+  transporter_phone?: string;
   status: 'ASSIGNED' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
   pickup_location: string;
   delivery_location: string;

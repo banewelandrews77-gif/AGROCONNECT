@@ -29,7 +29,7 @@ def get_admin_metrics(
     total_users = db.query(User).count()
     total_farmers = db.query(User).filter(User.role == "farmer").count()
     total_buyers = db.query(User).filter(User.role == "buyer").count()
-    total_agents = db.query(User).filter(User.role == "delivery_agent").count()
+    total_transporters = db.query(User).filter(User.role.in_(["delivery_agent", "transporter"])).count()
     total_products = db.query(Product).count()
     total_orders = db.query(Order).count()
     
@@ -45,7 +45,8 @@ def get_admin_metrics(
         "total_users": total_users,
         "total_farmers": total_farmers,
         "total_buyers": total_buyers,
-        "total_delivery_agents": total_agents,
+        "total_transporters": total_transporters,
+        "total_delivery_agents": total_transporters,
         "total_products": total_products,
         "total_orders": total_orders,
         "completed_orders": completed_orders,
@@ -64,7 +65,10 @@ def list_all_users(
 ):
     query = db.query(User)
     if role:
-        query = query.filter(User.role == role)
+        if role in ["transporter", "delivery_agent"]:
+            query = query.filter(User.role.in_(["transporter", "delivery_agent"]))
+        else:
+            query = query.filter(User.role == role)
     users = query.order_by(User.created_at.desc()).all()
     return users
 

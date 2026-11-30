@@ -31,12 +31,18 @@ class DeliveryStatusUpdate(BaseModel):
 class DeliveryAgentAssign(BaseModel):
     delivery_agent_id: int
 
+class TransporterAssign(BaseModel):
+    transporter_id: int
+
 class DeliveryOut(BaseModel):
     id: int
     order_id: int
     delivery_agent_id: Optional[int] = None
     delivery_agent_name: Optional[str] = None
     delivery_agent_phone: Optional[str] = None
+    transporter_id: Optional[int] = None
+    transporter_name: Optional[str] = None
+    transporter_phone: Optional[str] = None
     status: str
     pickup_location: str
     delivery_location: str

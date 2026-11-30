@@ -135,8 +135,8 @@ def list_orders(current_user: User = Depends(get_current_user), db: Session = De
             return []
         # Get orders that contain products from this farmer
         orders = db.query(Order).join(OrderItem).filter(OrderItem.farmer_id == farmer.id).distinct().order_by(Order.created_at.desc()).all()
-    elif current_user.role == "delivery_agent":
-        # Delivery agent sees orders assigned for delivery
+    elif current_user.role in ["delivery_agent", "transporter"]:
+        # Transporter sees orders assigned for delivery
         orders = db.query(Order).join(Delivery).filter(Delivery.delivery_agent_id == current_user.id).order_by(Order.created_at.desc()).all()
     else:
         # Buyer: sees own orders
@@ -169,7 +169,7 @@ def update_order_status(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Authorization
-    if current_user.role not in ["farmer", "delivery_agent", "admin"]:
+    if current_user.role not in ["farmer", "delivery_agent", "transporter", "admin"]:
         raise HTTPException(status_code=403, detail="Unauthorized to change order status")
 
     old_status = order.order_status

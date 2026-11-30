@@ -2,8 +2,27 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Search, Sparkles, RefreshCw, Globe2, ShieldCheck, Truck,
-  ArrowRight, TrendingUp, Leaf, ChevronRight, BadgeCheck, Bot,
+  Search,
+  Sparkles,
+  RefreshCw,
+  Globe2,
+  ShieldCheck,
+  Truck,
+  ArrowRight,
+  TrendingUp,
+  Leaf,
+  ChevronRight,
+  BadgeCheck,
+  Bot,
+  MapPin,
+  SlidersHorizontal,
+  X,
+  PackagePlus,
+  Store,
+  Tag,
+  PhoneCall,
+  CheckCircle2,
+  Heart
 } from 'lucide-react';
 import { Product } from '../types';
 import { apiRequest } from '../api';
@@ -11,66 +30,39 @@ import { ProductCard } from '../components/ProductCard';
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { GHANA_REGIONS } from '../utils/ghanaGeo';
 import { Link } from '../components/NavigationAdapter';
+import { useAuth } from '../context/AuthContext';
 
-/* ─── Category config ─────────────────────────────────────────── */
+/* ─── Category config with vibrant mobile icons ───────────────── */
 const CATEGORIES = [
-  { label: 'All', emoji: '🛒' },
-  { label: 'Tubers & Roots', emoji: '🥔' },
-  { label: 'Vegetables', emoji: '🥦' },
-  { label: 'Fruits', emoji: '🍍' },
-  { label: 'Grains & Cereals', emoji: '🌾' },
-  { label: 'Spices', emoji: '🌶️' },
+  { label: 'All', emoji: '🛒', desc: 'All Produce' },
+  { label: 'Tubers & Roots', emoji: '🥔', desc: 'Yam, Plantain, Cassava' },
+  { label: 'Vegetables', emoji: '🥦', desc: 'Tomatoes, Pepper, Onion' },
+  { label: 'Fruits', emoji: '🍍', desc: 'Pineapple, Orange, Mango' },
+  { label: 'Grains & Cereals', emoji: '🌾', desc: 'Rice, Maize, Millet' },
+  { label: 'Spices', emoji: '🌶️', desc: 'Ginger, Pepper, Spices' },
 ];
 
-/* ─── Top 4 highlight cards ───────────────────────────────────── */
-const FEATURES = [
-  {
-    icon: <BadgeCheck className="w-6 h-6" />,
-    color: 'bg-emerald-100 text-emerald-700',
-    title: 'Verified Farmer Badges',
-    desc: 'Every seller is vetted and badged — shop with confidence knowing your farmer is genuine.',
-  },
-  {
-    icon: <ShieldCheck className="w-6 h-6" />,
-    color: 'bg-blue-100 text-blue-700',
-    title: 'Escrow & Secure Payments',
-    desc: 'Paystack escrow holds funds until delivery is confirmed — protecting both buyers and farmers.',
-  },
-  {
-    icon: <Truck className="w-6 h-6" />,
-    color: 'bg-orange-100 text-orange-700',
-    title: 'Live GPS Delivery Tracking',
-    desc: 'Real-time OpenStreetMap routing with optimised routes across all 16 Ghana regions.',
-  },
-  {
-    icon: <Bot className="w-6 h-6" />,
-    color: 'bg-purple-100 text-purple-700',
-    title: 'AI-Powered Intelligence',
-    desc: 'Price prediction, crop recommendations, demand forecasting — all powered by machine learning.',
-  },
+/* ─── Highlights for mobile app trust banner ──────────────────── */
+const QUICK_HIGHLIGHTS = [
+  { icon: <BadgeCheck className="w-4 h-4 text-emerald-500" />, text: 'Verified Farmers' },
+  { icon: <ShieldCheck className="w-4 h-4 text-blue-500" />, text: 'Paystack Escrow' },
+  { icon: <Truck className="w-4 h-4 text-orange-500" />, text: 'Transporter Tracking' },
+  { icon: <Bot className="w-4 h-4 text-purple-500" />, text: 'AI Matching' },
 ];
 
-
-
-/* ─── Stats ───────────────────────────────────────────────────── */
-const STATS = [
-  { value: '500+', label: 'Verified Farmers' },
-  { value: '16',   label: 'Ghana Regions' },
-  { value: 'GHS',  label: 'Paystack Secured' },
-  { value: 'AI',   label: 'Smart Matching' },
-];
-
-/* ═══════════════════════════════════════════════════════════════ */
 export const MarketplacePage: React.FC = () => {
+  const { user } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [recommendations, setRecommendations] = useState<Product[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  // Filters
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [selectedRegion, setSelectedRegion] = useState('All');
   const [maxPrice, setMaxPrice] = useState<number>(400);
+  const [showFilterDrawer, setShowFilterDrawer] = useState(false);
 
   const fetchProducts = async () => {
     setIsLoading(true);
@@ -98,8 +90,13 @@ export const MarketplacePage: React.FC = () => {
     }
   };
 
-  useEffect(() => { fetchProducts(); }, [category, selectedRegion, maxPrice]);
-  useEffect(() => { fetchRecommendations(); }, []);
+  useEffect(() => {
+    fetchProducts();
+  }, [category, selectedRegion, maxPrice]);
+
+  useEffect(() => {
+    fetchRecommendations();
+  }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,283 +108,369 @@ export const MarketplacePage: React.FC = () => {
     setCategory('All');
     setSelectedRegion('All');
     setMaxPrice(400);
+    setShowFilterDrawer(false);
   };
 
-  const activeFilters =
+  const activeFiltersCount =
     (category !== 'All' ? 1 : 0) +
     (selectedRegion !== 'All' ? 1 : 0) +
-    (maxPrice < 400 ? 1 : 0);
+    (maxPrice < 400 ? 1 : 0) +
+    (search ? 1 : 0);
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 md:pb-0">
+    <div className="min-h-screen bg-slate-50/80 pb-28 md:pb-16 antialiased selection:bg-emerald-500 selection:text-white">
 
-      {/* ── HERO ─────────────────────────────────────────────────── */}
-      <section className="relative bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 text-white overflow-hidden">
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:20px_20px]" />
-        <div className="absolute -top-10 -right-10 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-8 -left-8 w-40 h-40 bg-teal-400/10 rounded-full blur-3xl" />
+      {/* ── MOBILE APP HEADER & HERO ────────────────────────────── */}
+      <div className="bg-gradient-to-b from-emerald-950 via-emerald-900 to-teal-900 text-white pt-3 pb-8 px-4 sm:px-6 lg:px-8 relative overflow-hidden shadow-sm">
+        {/* Subtle decorative background circles */}
+        <div className="absolute -top-16 -right-16 w-56 h-56 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute top-1/2 -left-12 w-44 h-44 bg-teal-400/10 rounded-full blur-2xl pointer-events-none" />
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 sm:py-3">
-          <div className="max-w-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <h1 className="text-base sm:text-xl font-extrabold tracking-tight leading-snug">
-                Fresh Farm Produce,{' '}
-                <span className="text-emerald-400">Delivered Across Ghana</span>
-              </h1>
-              <p className="mt-0.5 text-[10px] text-emerald-100/70 max-w-xs hidden sm:block">
-                Verified farmers · 16 regions · GPS delivery · Paystack secured
-              </p>
+        <div className="max-w-7xl mx-auto relative z-10">
+          {/* Top Bar Location & Quick Action */}
+          <div className="flex items-center justify-between mb-3 gap-2">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-200/90 font-medium bg-emerald-900/60 px-2.5 py-1 rounded-full border border-emerald-800/80 backdrop-blur-xs">
+              <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Deliver to:</span>
+              <span className="font-bold text-white truncate max-w-[120px] sm:max-w-none">
+                {selectedRegion === 'All' ? 'All Ghana (16 Regions)' : `${selectedRegion} Region`}
+              </span>
             </div>
-            <div className="flex flex-row gap-2 shrink-0">
-              <button
-                onClick={() => document.getElementById('marketplace-grid')?.scrollIntoView({ behavior: 'smooth' })}
-                className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-3.5 py-1.5 rounded-lg text-[11px] shadow-md transition-all"
+
+            {user?.role === 'farmer' ? (
+              <Link
+                to="/farmer"
+                className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-3 py-1 rounded-full text-xs transition-transform active:scale-95 shadow-xs"
               >
-                Shop Now <ArrowRight className="w-3 h-3" />
-              </button>
+                <PackagePlus className="w-3.5 h-3.5" />
+                <span>Add Produce</span>
+              </Link>
+            ) : (
               <Link
                 to="/register"
-                className="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold px-3.5 py-1.5 rounded-lg text-[11px] transition-all"
+                className="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-emerald-100 font-semibold px-2.5 py-1 rounded-full text-[11px] border border-white/20 backdrop-blur-xs transition-colors"
               >
-                Sell Here <Leaf className="w-3 h-3" />
+                <span>Sell Harvest</span>
+                <ArrowRight className="w-3 h-3 text-emerald-300" />
               </Link>
-            </div>
+            )}
           </div>
-        </div>
 
-        {/* Search bar */}
-        <div className="relative z-10 max-w-xl mx-auto px-4 sm:px-6 pb-0 -mb-5">
-          <form onSubmit={handleSearchSubmit}>
-            <div className="bg-white rounded-lg shadow-xl shadow-emerald-900/30 flex items-center gap-2 p-1.5 border border-slate-200">
-              <Search className="w-4 h-4 text-slate-400 ml-1.5 shrink-0" />
+          {/* App Title & Slogan */}
+          <div className="mb-4">
+            <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight leading-snug">
+              Farm-Fresh Produce,{' '}
+              <span className="text-emerald-400">Direct From Source</span>
+            </h1>
+            <p className="text-xs text-emerald-100/75 mt-0.5 line-clamp-1">
+              Connect with verified farmers · Transporter GPS dispatch · Paystack protection
+            </p>
+          </div>
+
+          {/* Mobile App Search Input */}
+          <form onSubmit={handleSearchSubmit} className="relative flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search plantain, tomatoes, yam..."
-                className="flex-1 py-1.5 px-1 text-slate-900 text-xs bg-transparent focus:outline-none placeholder:text-slate-400 font-medium"
+                placeholder="Search tomatoes, plantain, yam, brown rice..."
+                className="w-full pl-10 pr-4 py-2.5 bg-white text-slate-900 rounded-2xl text-xs sm:text-sm font-medium placeholder:text-slate-400 shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
               />
-              <button
-                type="submit"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-md text-[11px] transition-colors shrink-0"
-              >
-                Search
-              </button>
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(''); fetchProducts(); }}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
-          </form>
-        </div>
-        <div className="h-7" />
-      </section>
 
-      {/* ── 4-CARD FEATURES STRIP ────────────────────────────────── */}
-      <section className="bg-white border-b border-slate-100 mt-6">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-            {FEATURES.map((f) => (
-              <div key={f.title} className="flex items-start gap-4 group">
-                <div className={`p-3 rounded-2xl shrink-0 ${f.color} transition-transform group-hover:scale-110`}>
-                  {f.icon}
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm">{f.title}</h3>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{f.desc}</p>
-                </div>
+            <button
+              type="submit"
+              className="bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-4 py-2.5 rounded-2xl text-xs transition-all active:scale-95 shadow-md flex items-center gap-1.5 shrink-0"
+            >
+              <span>Search</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFilterDrawer(!showFilterDrawer)}
+              className={`p-2.5 rounded-2xl border transition-all shrink-0 flex items-center justify-center relative ${
+                activeFiltersCount > 0
+                  ? 'bg-emerald-500 text-white border-emerald-400'
+                  : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+              }`}
+              title="Filters"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              {activeFiltersCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center shadow-xs">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
+          </form>
+
+          {/* Quick trust pill strip */}
+          <div className="flex items-center justify-between gap-2 mt-4 overflow-x-auto pb-1 scrollbar-none text-[11px] text-emerald-100/90">
+            {QUICK_HIGHLIGHTS.map((item, idx) => (
+              <div
+                key={idx}
+                className="flex items-center gap-1.5 shrink-0 bg-white/5 border border-white/10 px-2.5 py-1 rounded-xl backdrop-blur-xs"
+              >
+                {item.icon}
+                <span className="font-semibold text-white/90">{item.text}</span>
               </div>
             ))}
           </div>
         </div>
-      </section>
+      </div>
 
-      {/* ── MARKETPLACE CONTENT ───────────────────────────────────── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7" id="marketplace-grid">
-
-        {/* AI Recommendations */}
-        {recommendations.length > 0 && (
-          <section className="mb-10">
-            <div className="flex items-center justify-between mb-5">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm">
-                  <TrendingUp className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">Trending Fresh Today</h2>
-                  <p className="text-xs text-slate-500">Curated by AI · updated in real-time</p>
-                </div>
-              </div>
+      {/* ── FILTER DRAWER (Mobile-friendly toggle panel) ─────────── */}
+      {showFilterDrawer && (
+        <div className="bg-white border-b border-slate-200 px-4 py-4 shadow-sm animate-in slide-in-from-top duration-200">
+          <div className="max-w-7xl mx-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
+                Filter Produce
+              </span>
               <button
-                onClick={() => document.getElementById('marketplace-grid')?.scrollIntoView({ behavior: 'smooth' })}
-                className="text-xs text-emerald-700 font-bold hover:underline flex items-center gap-1 hidden sm:flex"
+                onClick={resetFilters}
+                className="text-xs text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1"
               >
-                View all <ChevronRight className="w-3.5 h-3.5" />
+                <RefreshCw className="w-3 h-3" /> Reset
               </button>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-              {recommendations.map((prod) => (
-                <ProductCard key={`rec-${prod.id}`} product={prod} onSelect={setSelectedProduct} />
-              ))}
-            </div>
-          </section>
-        )}
 
-        {/* Category Pills */}
-        <section className="mb-6">
-          <h2 className="text-base font-extrabold text-slate-900 mb-4">Browse by Category</h2>
-          <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
-            {CATEGORIES.map((cat) => (
+            {/* Price Slider */}
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200/80">
+              <div className="flex justify-between items-center text-xs mb-1.5">
+                <span className="font-semibold text-slate-600">Max Budget:</span>
+                <span className="font-extrabold text-emerald-700 text-sm">GH₵ {maxPrice}</span>
+              </div>
+              <input
+                type="range"
+                min="20"
+                max="400"
+                step="10"
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(Number(e.target.value))}
+                className="w-full accent-emerald-600 cursor-pointer"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400 mt-1 font-mono">
+                <span>GH₵ 20</span>
+                <span>GH₵ 400</span>
+              </div>
+            </div>
+
+            {/* Region Dropdown */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Filter by Ghana Region
+              </label>
+              <select
+                value={selectedRegion}
+                onChange={(e) => setSelectedRegion(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-emerald-500"
+              >
+                <option value="All">🇬🇭 All 16 Ghana Regions</option>
+                {Object.keys(GHANA_REGIONS).map((r) => (
+                  <option key={r} value={r}>
+                    {r} Region
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── HORIZONTAL CATEGORIES BAR (App Stories Style) ───────── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-3 mb-6 relative z-20">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-2 sm:p-3 overflow-x-auto scrollbar-none flex items-center gap-2">
+          {CATEGORIES.map((cat) => {
+            const isActive = category === cat.label;
+            return (
               <button
                 key={cat.label}
                 onClick={() => setCategory(cat.label)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shrink-0 cursor-pointer border ${
-                  category === cat.label
-                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-md shadow-emerald-200'
-                    : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50'
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-emerald-600 text-white shadow-xs scale-102'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200/60'
                 }`}
               >
-                <span className="text-base">{cat.emoji}</span>
-                <span>{cat.label}</span>
+                <span className="text-base leading-none">{cat.emoji}</span>
+                <span className="whitespace-nowrap">{cat.label}</span>
               </button>
-            ))}
-          </div>
-        </section>
+            );
+          })}
+        </div>
+      </div>
 
-        {/* Region Filter */}
-        <section className="mb-6">
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-            <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5 shrink-0">
-              <Globe2 className="w-4 h-4 text-emerald-600" />
-              Region:
-            </span>
-            <button
-              onClick={() => setSelectedRegion('All')}
-              className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all shrink-0 cursor-pointer border ${
-                selectedRegion === 'All'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400 hover:bg-slate-50'
-              }`}
-            >
-              All Regions
-            </button>
-            {Object.keys(GHANA_REGIONS).map((r) => (
+      {/* ── GHANA REGIONS PILL STRIP ────────────────────────────── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
+          <span className="font-bold text-slate-400 flex items-center gap-1 shrink-0 px-1">
+            <Globe2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Region:</span>
+          </span>
+
+          <button
+            onClick={() => setSelectedRegion('All')}
+            className={`px-3 py-1 rounded-full font-bold transition-all shrink-0 text-xs ${
+              selectedRegion === 'All'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            All Ghana
+          </button>
+
+          {Object.keys(GHANA_REGIONS).map((r) => {
+            const isSel = selectedRegion === r;
+            return (
               <button
                 key={r}
                 onClick={() => setSelectedRegion(r)}
-                className={`text-xs px-3.5 py-2 rounded-xl font-medium transition-all shrink-0 cursor-pointer border ${
-                  selectedRegion === r
-                    ? 'bg-emerald-700 text-white border-emerald-700 font-bold'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50'
+                className={`px-3 py-1 rounded-full transition-all shrink-0 text-xs font-medium ${
+                  isSel
+                    ? 'bg-emerald-600 text-white font-bold shadow-xs'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
                 {r}
               </button>
-            ))}
-          </div>
-        </section>
+            );
+          })}
+        </div>
+      </div>
 
-        {/* Filter bar */}
-        <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              {category === 'All' ? 'All Listings' : category}
-              <span className="ml-2 text-sm font-semibold text-slate-400">({products.length})</span>
+      {/* ── MAIN MARKETPLACE BODY ───────────────────────────────── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" id="marketplace-grid">
+
+        {/* Section Header with Count and Active Filters */}
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+              {category === 'All' ? 'Fresh Listings' : category}
             </h2>
-            {activeFilters > 0 && (
-              <span className="bg-emerald-100 text-emerald-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-emerald-200">
-                {activeFilters} filter{activeFilters > 1 ? 's' : ''} active
-              </span>
-            )}
+            <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full border border-emerald-200">
+              {products.length} {products.length === 1 ? 'item' : 'items'}
+            </span>
           </div>
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs">
-              <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Max Price:</span>
-              <span className="text-xs font-extrabold text-emerald-700">GH₵{maxPrice}</span>
-              <input
-                type="range" min="20" max="400" step="10" value={maxPrice}
-                onChange={(e) => setMaxPrice(Number(e.target.value))}
-                className="w-20 accent-emerald-600 cursor-pointer"
-              />
-            </div>
-            {activeFilters > 0 && (
-              <button
-                onClick={resetFilters}
-                className="text-xs text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1 hover:underline"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Reset
-              </button>
-            )}
-          </div>
+
+          {activeFiltersCount > 0 && (
+            <button
+              onClick={resetFilters}
+              className="text-xs text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" /> Clear filters
+            </button>
+          )}
         </div>
 
-        {/* Product Grid */}
+        {/* Product Grid or Clean Empty State */}
         {isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="bg-white rounded-3xl overflow-hidden border border-slate-100 animate-pulse">
-                <div className="bg-slate-100 h-44 w-full" />
-                <div className="p-4 space-y-2">
-                  <div className="bg-slate-100 h-3 rounded w-3/4" />
-                  <div className="bg-slate-100 h-3 rounded w-1/2" />
+              <div key={i} className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs animate-pulse">
+                <div className="bg-slate-100 h-36 sm:h-44 w-full" />
+                <div className="p-3 sm:p-4 space-y-2">
+                  <div className="bg-slate-100 h-3 rounded-full w-3/4" />
+                  <div className="bg-slate-100 h-3 rounded-full w-1/2" />
                   <div className="bg-slate-200 h-8 rounded-xl mt-3" />
                 </div>
               </div>
             ))}
           </div>
         ) : products.length === 0 ? (
-          <div className="bg-white rounded-3xl p-14 text-center border border-slate-200 max-w-lg mx-auto shadow-xs">
-            <div className="w-20 h-20 rounded-3xl bg-emerald-50 text-emerald-500 flex items-center justify-center mx-auto mb-5">
-              <Sparkles className="w-10 h-10" />
+          /* Mobile App Standard Empty State */
+          <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-slate-200/80 shadow-sm max-w-md mx-auto my-6">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mx-auto mb-4 shadow-md shadow-emerald-500/20">
+              <Sprout className="w-8 h-8" />
             </div>
-            <h3 className="font-extrabold text-slate-800 text-xl mb-2">No produce found</h3>
-            <p className="text-sm text-slate-500 max-w-sm mx-auto leading-relaxed mb-6">
-              {activeFilters > 0
-                ? 'Try adjusting your filters to see more listings from farmers across Ghana.'
-                : 'The marketplace is fresh and ready. Register as a farmer to publish your first listing.'}
+
+            <h3 className="font-extrabold text-slate-900 text-lg mb-1.5">
+              {activeFiltersCount > 0 ? 'No produce matches your filters' : 'Marketplace is Fresh & Ready'}
+            </h3>
+
+            <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed mb-6">
+              {activeFiltersCount > 0
+                ? 'Try adjusting your region or category filter to discover available harvest listings across Ghana.'
+                : 'All demo produce has been reset. Farmers can now upload verified farm-gate listings with photo and pricing.'}
             </p>
-            <div className="flex justify-center gap-3">
-              {activeFilters > 0 ? (
+
+            <div className="flex flex-col sm:flex-row justify-center gap-2">
+              {activeFiltersCount > 0 ? (
                 <button
                   onClick={resetFilters}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-6 py-2.5 rounded-xl shadow-sm transition-colors"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition-colors"
                 >
-                  Clear Filters
+                  Reset All Filters
                 </button>
               ) : (
                 <>
-                  <Link to="/register" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-6 py-2.5 rounded-xl shadow-sm transition-colors">
-                    Register as Farmer
+                  <Link
+                    to="/farmer"
+                    className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition-transform active:scale-95"
+                  >
+                    <PackagePlus className="w-4 h-4" />
+                    <span>Post Harvest as Farmer</span>
                   </Link>
-                  <Link to="/login" className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-6 py-2.5 rounded-xl transition-colors">
-                    Sign In
+
+                  <Link
+                    to="/register"
+                    className="inline-flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors"
+                  >
+                    <span>Register New Account</span>
                   </Link>
                 </>
               )}
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {products.map((prod) => (
               <ProductCard key={prod.id} product={prod} onSelect={setSelectedProduct} />
             ))}
           </div>
         )}
 
-        {/* Bottom CTA */}
-        {!isLoading && products.length > 0 && (
-          <div className="mt-16 bg-gradient-to-br from-emerald-900 to-teal-900 rounded-3xl p-8 text-white text-center">
-            <h3 className="text-xl font-extrabold mb-2">Ready to sell your harvest?</h3>
-            <p className="text-emerald-100/80 text-sm mb-6 max-w-md mx-auto">
-              Join 500+ farmers already earning more by selling directly to buyers across Ghana.
-            </p>
-            <Link
-              to="/register"
-              className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-7 py-3 rounded-2xl text-sm transition-all hover:scale-105 active:scale-95 shadow-lg"
-            >
-              Start Selling Today <ArrowRight className="w-4 h-4" />
-            </Link>
+        {/* AI Recommendations section (if available) */}
+        {recommendations.length > 0 && (
+          <div className="mt-12 pt-8 border-t border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-xl bg-purple-100 text-purple-700">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900">Recommended For You</h3>
+                  <p className="text-[11px] text-slate-500">Curated by AI Content Scoring</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+              {recommendations.map((prod) => (
+                <ProductCard key={`rec-${prod.id}`} product={prod} onSelect={setSelectedProduct} />
+              ))}
+            </div>
           </div>
         )}
       </div>
 
-      <ProductDetailsModal product={selectedProduct} onClose={() => setSelectedProduct(null)} />
+      {/* Product Details Bottom Sheet / Modal */}
+      <ProductDetailsModal
+        product={selectedProduct}
+        onClose={() => setSelectedProduct(null)}
+      />
     </div>
   );
 };

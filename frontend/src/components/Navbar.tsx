@@ -42,7 +42,7 @@ export const Navbar: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-emerald-200 font-semibold text-[11px]">
-                {user.full_name} <span className="text-emerald-400 font-mono">({user.role.replace('_', ' ')})</span>
+                {user.full_name} <span className="text-emerald-400 font-mono">({user.role === 'delivery_agent' ? 'transporter' : user.role.replace('_', ' ')})</span>
               </span>
             </div>
           ) : (
@@ -104,7 +104,7 @@ export const Navbar: React.FC = () => {
             </Link>
           )}
 
-          {user?.role === 'delivery_agent' && (
+          {(user?.role === 'delivery_agent' || user?.role === 'transporter') && (
             <Link
               to="/deliveries"
               className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
@@ -114,7 +114,7 @@ export const Navbar: React.FC = () => {
               }`}
             >
               <Truck className="w-4 h-4 text-blue-600" />
-              Delivery Dispatch
+              Transporter Hub
             </Link>
           )}
 
@@ -182,7 +182,7 @@ export const Navbar: React.FC = () => {
               <div className="text-right hidden sm:block">
                 <div className="text-xs font-bold text-slate-900 leading-tight">{user.full_name}</div>
                 <div className="text-[10px] text-emerald-700 font-semibold capitalize font-mono">
-                  {user.role.replace('_', ' ')}
+                  {user.role === 'delivery_agent' ? 'transporter' : user.role.replace('_', ' ')}
                 </div>
               </div>
               <button

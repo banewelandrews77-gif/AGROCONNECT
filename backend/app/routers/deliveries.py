@@ -32,12 +32,17 @@ def format_delivery_out(d: Delivery) -> DeliveryOut:
         )
         for e in d.location_events
     ]
+    agent_name = d.delivery_agent.full_name if d.delivery_agent else None
+    agent_phone = d.delivery_agent.phone_number if d.delivery_agent else None
     return DeliveryOut(
         id=d.id,
         order_id=d.order_id,
         delivery_agent_id=d.delivery_agent_id,
-        delivery_agent_name=d.delivery_agent.full_name if d.delivery_agent else None,
-        delivery_agent_phone=d.delivery_agent.phone_number if d.delivery_agent else None,
+        delivery_agent_name=agent_name,
+        delivery_agent_phone=agent_phone,
+        transporter_id=d.delivery_agent_id,
+        transporter_name=agent_name,
+        transporter_phone=agent_phone,
         status=d.status,
         pickup_location=d.pickup_location,
         delivery_location=d.delivery_location,
@@ -60,7 +65,7 @@ def list_deliveries(
         deliveries = db.query(Delivery).order_by(Delivery.updated_at.desc()).limit(20).all()
     elif current_user.role == "admin":
         deliveries = db.query(Delivery).order_by(Delivery.updated_at.desc()).all()
-    elif current_user.role == "delivery_agent":
+    elif current_user.role in ["delivery_agent", "transporter"]:
         deliveries = db.query(Delivery).filter(
             (Delivery.delivery_agent_id == current_user.id) | (Delivery.delivery_agent_id == None)
         ).order_by(Delivery.updated_at.desc()).all()
@@ -93,9 +98,9 @@ def assign_delivery_agent(
     if not delivery:
         raise HTTPException(status_code=404, detail="Delivery not found")
 
-    agent = db.query(User).filter(User.id == assign_in.delivery_agent_id, User.role == "delivery_agent").first()
+    agent = db.query(User).filter(User.id == assign_in.delivery_agent_id, User.role.in_(["delivery_agent", "transporter"])).first()
     if not agent:
-        raise HTTPException(status_code=400, detail="Invalid delivery agent selected")
+        raise HTTPException(status_code=400, detail="Invalid transporter selected")
 
     delivery.delivery_agent_id = agent.id
     delivery.status = "ASSIGNED"
@@ -112,7 +117,7 @@ def update_delivery_status(
     id: int,
     status_in: DeliveryStatusUpdate,
     request: Request,
-    current_user: User = Depends(require_roles(["delivery_agent", "admin"])),
+    current_user: User = Depends(require_roles(["delivery_agent", "transporter", "admin"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -122,8 +127,8 @@ def update_delivery_status(
     if not delivery:
         raise HTTPException(status_code=404, detail="Delivery not found")
 
-    # If delivery agent is not yet assigned and accepts it
-    if current_user.role == "delivery_agent" and not delivery.delivery_agent_id:
+    # If transporter is not yet assigned and accepts it
+    if current_user.role in ["delivery_agent", "transporter"] and not delivery.delivery_agent_id:
         delivery.delivery_agent_id = current_user.id
 
     delivery.status = status_in.status
@@ -167,11 +172,11 @@ def update_delivery_status(
 def record_location_update(
     id: int,
     loc_in: LocationEventCreate,
-    current_user: User = Depends(require_roles(["delivery_agent", "admin"])),
+    current_user: User = Depends(require_roles(["delivery_agent", "transporter", "admin"])),
     db: Session = Depends(get_db)
 ):
     """
-    Records a delivery agent's location update (PRD Section 13 & 21)
+    Records a transporter's location update (PRD Section 13 & 21)
     """
     delivery = db.query(Delivery).filter(Delivery.id == id).first()
     if not delivery:

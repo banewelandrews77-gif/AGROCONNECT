@@ -20,7 +20,7 @@ export const RegisterPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [role, setRole] = useState<'buyer' | 'farmer' | 'delivery_agent'>('buyer');
+  const [role, setRole] = useState<'buyer' | 'farmer' | 'transporter' | 'delivery_agent'>('buyer');
   const [selectedRegion, setSelectedRegion] = useState('Western');
   const [location, setLocation] = useState('Sekondi-Takoradi');
 
@@ -116,9 +116,9 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
-    // National ID enforcement for farmers and delivery agents
-    if ((role === 'farmer' || role === 'delivery_agent') && (!nationalId || nationalId.trim().length < 6)) {
-      setErrorMsg(`National ID (Ghana Card / ID) is required for ${role === 'farmer' ? 'Farmers' : 'Delivery Agents'} to establish verified trust.`);
+    // National ID enforcement for farmers and transporters
+    if ((role === 'farmer' || role === 'delivery_agent' || role === 'transporter') && (!nationalId || nationalId.trim().length < 6)) {
+      setErrorMsg(`National ID (Ghana Card / ID) is required for ${role === 'farmer' ? 'Farmers' : 'Transporters'} to establish verified trust.`);
       return;
     }
 
@@ -157,7 +157,7 @@ export const RegisterPage: React.FC = () => {
 
       // Redirect according to role
       if (role === 'farmer') navigate('/farmer');
-      else if (role === 'delivery_agent') navigate('/deliveries');
+      else if (role === 'delivery_agent' || role === 'transporter') navigate('/deliveries');
       else navigate('/');
     } catch (err: any) {
       setErrorMsg(err.message || 'Registration failed. Please check your details.');
@@ -225,15 +225,15 @@ export const RegisterPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setRole('delivery_agent')}
+                onClick={() => setRole('transporter')}
                 className={`p-3 rounded-2xl border text-center transition-all flex flex-col items-center gap-1.5 ${
-                  role === 'delivery_agent'
+                  role === 'transporter' || role === 'delivery_agent'
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-900 font-bold shadow-xs'
                     : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 <Truck className="w-5 h-5 text-emerald-600" />
-                <span className="text-xs font-medium">Delivery</span>
+                <span className="text-xs font-medium">Transporter</span>
               </button>
             </div>
           </div>
@@ -399,14 +399,14 @@ export const RegisterPage: React.FC = () => {
             </div>
           </div>
 
-          {/* National ID / Ghana Card (Mandatory for Farmers and Delivery Agents to Improve Trust) */}
-          {(role === 'farmer' || role === 'delivery_agent') && (
+          {/* National ID / Ghana Card (Mandatory for Farmers and Transporters to Improve Trust) */}
+          {(role === 'farmer' || role === 'delivery_agent' || role === 'transporter') && (
             <div className="p-4 bg-amber-50/70 rounded-2xl border border-amber-200 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-amber-700" />
                   <label className="text-xs font-bold text-amber-900 uppercase tracking-wider">
-                    National ID / Ghana Card (Required for {role === 'farmer' ? 'Farmers' : 'Delivery Agents'})
+                    National ID / Ghana Card (Required for {role === 'farmer' ? 'Farmers' : 'Transporters'})
                   </label>
                 </div>
                 <span className="text-[10px] text-amber-800 font-semibold bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
@@ -414,7 +414,7 @@ export const RegisterPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-amber-800 leading-relaxed">
-                To guarantee marketplace trust, eliminate fraudulent listings, and verify delivery agents, a valid National ID or Ghana Card PIN is required. This is encrypted at rest and never shared publicly.
+                To guarantee marketplace trust, eliminate fraudulent listings, and verify transporters, a valid National ID or Ghana Card PIN is required. This is encrypted at rest and never shared publicly.
               </p>
               <input
                 type="text"

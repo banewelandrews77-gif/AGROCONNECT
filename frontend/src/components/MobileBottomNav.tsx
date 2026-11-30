@@ -23,7 +23,7 @@ export const MobileBottomNav: React.FC = () => {
     if (!user) return { to: '/login', label: 'Sign In', icon: LogIn };
     if (user.role === 'farmer') return { to: '/farmer', label: 'Farmer Hub', icon: Sprout };
     if (user.role === 'admin') return { to: '/admin', label: 'Admin', icon: ShieldCheck };
-    if (user.role === 'delivery_agent') return { to: '/deliveries', label: 'Dispatch', icon: Truck };
+    if (user.role === 'delivery_agent' || user.role === 'transporter') return { to: '/deliveries', label: 'Transporter', icon: Truck };
     return { to: '/orders', label: 'Account', icon: User };
   };
 

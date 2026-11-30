@@ -11,7 +11,13 @@ import {
   ShieldCheck,
   AlertCircle,
   Globe2,
-  Filter
+  Filter,
+  Radio,
+  Play,
+  RotateCcw,
+  Check,
+  UserCheck,
+  PackageCheck
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -26,7 +32,7 @@ const DeliveryMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-72 sm:h-80 bg-slate-100 rounded-3xl flex items-center justify-center text-slate-400 text-sm animate-pulse border border-slate-200">
+      <div className="w-full h-64 sm:h-80 bg-slate-100 rounded-3xl flex items-center justify-center text-slate-400 text-xs sm:text-sm animate-pulse border border-slate-200">
         Loading OpenStreetMap GPS Tracker...
       </div>
     ),
@@ -45,6 +51,7 @@ export const DeliveriesPage: React.FC = () => {
   const [isSimulating, setIsSimulating] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [filterRegion, setFilterRegion] = useState<string>('All');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
   const fetchDeliveries = async () => {
     setIsLoading(true);
@@ -56,7 +63,7 @@ export const DeliveriesPage: React.FC = () => {
       }
     } catch (err: any) {
       if (!err?.message?.includes('authenticated')) {
-        console.error('Failed to load deliveries:', err);
+        console.error('Failed to load transporter dispatches:', err);
       }
     } finally {
       setIsLoading(false);
@@ -66,7 +73,7 @@ export const DeliveriesPage: React.FC = () => {
   useEffect(() => {
     fetchDeliveries();
 
-    // Auto-polling every 4 seconds so buyers and agents see live updates without page refresh
+    // Auto-polling every 4 seconds for live updates
     const pollTimer = setInterval(() => {
       apiRequest<Delivery[]>('/deliveries')
         .then((data) => {
@@ -83,69 +90,26 @@ export const DeliveriesPage: React.FC = () => {
   }, []);
 
   const handleUpdateStatus = async (deliveryId: number, nextStatus: string) => {
-    // Dynamic coordinate resolution anywhere across Ghana
-    const pickupLoc = selectedDelivery?.pickup_location || 'Sekondi-Takoradi, Western Region';
-    const destLoc = selectedDelivery?.delivery_location || 'Takoradi Technical University, Western Region';
-
-    const pRes = resolveGhanaLocation(pickupLoc);
-    const dRes = resolveGhanaLocation(destLoc);
-
-    const pLat = pRes.coords[0];
-    const pLng = pRes.coords[1];
-    const dLat = dRes.coords[0];
-    const dLng = dRes.coords[1];
-
-    const coordsMap: Record<string, { lat: number; lng: number; name: string }> = {
-      ACCEPTED: {
-        lat: pLat,
-        lng: pLng,
-        name: `${pRes.regionName} Hub (Assigned & Accepted)`
-      },
-      PICKED_UP: {
-        lat: pLat + (dLat - pLat) * 0.25,
-        lng: pLng + (dLng - pLng) * 0.25,
-        name: `Dispatched from ${pRes.regionName} Produce Hub`
-      },
-      IN_TRANSIT: {
-        lat: pLat + (dLat - pLat) * 0.65,
-        lng: pLng + (dLng - pLng) * 0.65,
-        name: `En Route along National Transit Corridor towards ${dRes.regionName}`
-      },
-      DELIVERED: {
-        lat: dLat,
-        lng: dLng,
-        name: `Delivered at ${dRes.regionName} Destination`
-      }
-    };
-
-    const coord = coordsMap[nextStatus] || { lat: pLat, lng: pLng, name: nextStatus };
-
     try {
       const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
         method: 'PUT',
-        body: JSON.stringify({
-          status: nextStatus,
-          current_lat: coord.lat,
-          current_lng: coord.lng,
-          location_name: coord.name,
-          notes: `Agent updated milestone to ${nextStatus}`
-        })
+        body: JSON.stringify({ status: nextStatus })
       });
-
       setSelectedDelivery(updated);
       fetchDeliveries();
-      toast.success(`Milestone updated to ${nextStatus}`, 'Dispatch Telemetry');
+      toast.success(`Transporter dispatch stage updated to ${nextStatus}`, 'Dispatch Progress');
     } catch (err: any) {
-      toast.error(err.message || 'Status update failed');
+      toast.error(err.message || 'Status transition failed');
     }
   };
 
-  // Broadcast real physical device GPS from HTML5 Geolocation API
-  const handleBroadcastDeviceGps = async (deliveryId: number) => {
+  // Live GPS Broadcast using physical device geolocation API
+  const handleBroadcastDeviceGps = (deliveryId: number) => {
     if (!navigator.geolocation) {
-      toast.warning('Geolocation is not supported by your browser.', 'GPS Unavailable');
+      toast.error('Geolocation is not supported by your browser or mobile device');
       return;
     }
+
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -158,8 +122,8 @@ export const DeliveriesPage: React.FC = () => {
               status: selectedDelivery?.status || 'IN_TRANSIT',
               current_lat: lat,
               current_lng: lng,
-              location_name: 'Live Device GPS Fix (Agent Device)',
-              notes: `Agent broadcasted physical device coordinates`
+              location_name: 'Live Device GPS Fix (Transporter Device)',
+              notes: `Transporter broadcasted physical device coordinates`
             })
           });
           setSelectedDelivery(updated);
@@ -179,22 +143,22 @@ export const DeliveriesPage: React.FC = () => {
     );
   };
 
-  // Automated live simulation along actual Takoradi road coordinates for academic defense presentation
+  // Automated live simulation along road coordinates for test demonstrations
   const handleSimulateLiveDrive = async (deliveryId: number) => {
     if (isSimulating) return;
     setIsSimulating(true);
 
-    const takoradiWaypoints = [
-      { lat: 4.8872, lng: -1.7745, status: 'ACCEPTED', name: 'Mpohor Farm Gate (Loading Fresh Produce)' },
+    const waypoints = [
+      { lat: 4.8872, lng: -1.7745, status: 'ACCEPTED', name: 'Farm Gate Loading (Mpohor Farm)' },
       { lat: 4.8910, lng: -1.7680, status: 'PICKED_UP', name: 'Agona Nkwanta Checkpoint (Produce Picked Up)' },
-      { lat: 4.8985, lng: -1.7630, status: 'IN_TRANSIT', name: 'Sekondi-Takoradi Highway Expressway' },
-      { lat: 4.8936, lng: -1.7583, status: 'IN_TRANSIT', name: 'Takoradi Market Circle Roundabout' },
-      { lat: 4.9080, lng: -1.7690, status: 'IN_TRANSIT', name: 'Effia Nkwanta Regional Hospital Bypass' },
-      { lat: 4.9125, lng: -1.7725, status: 'DELIVERED', name: 'Takoradi Technical University Main Campus (Buyer Doorstep)' }
+      { lat: 4.8985, lng: -1.7630, status: 'IN_TRANSIT', name: 'Highway Expressway' },
+      { lat: 4.8936, lng: -1.7583, status: 'IN_TRANSIT', name: 'Market Central Circle' },
+      { lat: 4.9080, lng: -1.7690, status: 'IN_TRANSIT', name: 'Hospital Bypass Arterial' },
+      { lat: 4.9125, lng: -1.7725, status: 'DELIVERED', name: 'Buyer Doorstep / Distribution Depot' }
     ];
 
-    for (let i = 0; i < takoradiWaypoints.length; i++) {
-      const wp = takoradiWaypoints[i];
+    for (let i = 0; i < waypoints.length; i++) {
+      const wp = waypoints[i];
       try {
         const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
           method: 'PUT',
@@ -203,303 +167,307 @@ export const DeliveriesPage: React.FC = () => {
             current_lat: wp.lat,
             current_lng: wp.lng,
             location_name: wp.name,
-            notes: `Live waypoint: ${wp.name}`
+            notes: `Waypoint: ${wp.name}`
           })
         });
         setSelectedDelivery(updated);
       } catch (err) {
         console.error('Simulation step error:', err);
       }
-      if (i < takoradiWaypoints.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 2400));
+      if (i < waypoints.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
       }
     }
     fetchDeliveries();
     setIsSimulating(false);
+    toast.success('Simulation run completed successfully!', 'Route Finished');
+  };
+
+  // Filter deliveries by region and status
+  const filteredDeliveries = deliveries.filter((d) => {
+    const regionMatch =
+      filterRegion === 'All' ||
+      d.pickup_location.toLowerCase().includes(filterRegion.toLowerCase()) ||
+      d.delivery_location.toLowerCase().includes(filterRegion.toLowerCase());
+
+    const statusMatch =
+      statusFilter === 'ALL' ||
+      (statusFilter === 'ACTIVE' && d.status !== 'DELIVERED') ||
+      (statusFilter === 'DELIVERED' && d.status === 'DELIVERED');
+
+    return regionMatch && statusMatch;
+  });
+
+  const getNextAction = (status: string) => {
+    switch (status) {
+      case 'ASSIGNED':
+        return { label: 'Accept Delivery Order', next: 'ACCEPTED', color: 'bg-emerald-600 hover:bg-emerald-700' };
+      case 'ACCEPTED':
+        return { label: 'Confirm Picked Up at Farm', next: 'PICKED_UP', color: 'bg-blue-600 hover:bg-blue-700' };
+      case 'PICKED_UP':
+        return { label: 'Start In-Transit Route', next: 'IN_TRANSIT', color: 'bg-amber-600 hover:bg-amber-700' };
+      case 'IN_TRANSIT':
+        return { label: 'Confirm Delivered to Buyer', next: 'DELIVERED', color: 'bg-purple-600 hover:bg-purple-700' };
+      default:
+        return null;
+    }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-8">
-        {/* Header */}
-        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-800 text-xs font-semibold mb-2 border border-blue-200">
-              <Truck className="w-3.5 h-3.5 text-blue-600" />
-              Logistics & Tracking • PRD Section 12 & 13
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              Delivery Dispatch Console
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              End-to-end dispatch progression from farm gate pickup to buyer doorstep across all 16 regions of Ghana.
-            </p>
-          </div>
+    <div className="min-h-screen bg-slate-50/80 pb-28 md:pb-16 antialiased selection:bg-emerald-500 selection:text-white">
 
-          <div className="text-right">
-            <span className="text-xs text-slate-400 block font-medium">Logged in As</span>
-            {user ? (
-              <span className="text-sm font-bold text-slate-800">
-                {user.full_name} <span className="text-xs text-blue-600 font-semibold">({user.role})</span>
-              </span>
-            ) : (
-              <div className="flex items-center gap-2 mt-1">
-                <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full font-medium">
+      {/* ── MOBILE APP HEADER ───────────────────────────────────── */}
+      <div className="bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900 text-white pt-4 pb-8 px-4 sm:px-6 lg:px-8 shadow-sm">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-blue-200 shrink-0 shadow-inner">
+                <Truck className="w-6 h-6 text-blue-300" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight">
+                    Transporter Hub
+                  </h1>
+                  <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-400/30 flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Online & Active
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300/80 mt-0.5">
+                  Real-time OpenStreetMap GPS routing across all 16 Ghana regions
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {user ? (
+                <div className="bg-white/10 px-3 py-1.5 rounded-2xl border border-white/20 text-xs font-semibold">
+                  <span className="text-slate-300">Logged in: </span>
+                  <span className="text-white font-bold">{user.full_name}</span>{' '}
+                  <span className="text-blue-300">({user.role === 'delivery_agent' ? 'transporter' : user.role})</span>
+                </div>
+              ) : (
+                <span className="text-xs text-amber-300 bg-amber-500/20 border border-amber-400/30 px-3 py-1.5 rounded-2xl font-semibold">
                   Guest Demo Mode
                 </span>
-                <Link
-                  href="/login"
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800 underline"
-                >
-                  Sign In
-                </Link>
-              </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4 space-y-5 relative z-10">
+
+        {/* ── GPS MAP CARD (Mobile-first responsive container) ────── */}
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden p-3 sm:p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 px-1">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+              <h2 className="text-sm font-extrabold text-slate-900">Live GPS OpenStreetMap Tracking</h2>
+            </div>
+            {selectedDelivery && (
+              <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-xl">
+                Dispatch #{selectedDelivery.id} · Order {selectedDelivery.order?.order_number || `#${selectedDelivery.order_id}`}
+              </span>
             )}
+          </div>
+
+          <div className="rounded-2xl overflow-hidden border border-slate-200">
+            <DeliveryMap delivery={selectedDelivery} />
+          </div>
+
+          {/* Quick GPS Action Controls */}
+          {selectedDelivery && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleBroadcastDeviceGps(selectedDelivery.id)}
+                  disabled={isLocating}
+                  className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-transform active:scale-95 disabled:bg-slate-300 cursor-pointer shadow-xs"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>{isLocating ? 'Acquiring GPS...' : 'Broadcast Device GPS'}</span>
+                </button>
+
+                <button
+                  onClick={() => handleSimulateLiveDrive(selectedDelivery.id)}
+                  disabled={isSimulating}
+                  className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-2 rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{isSimulating ? 'Simulating Drive...' : 'Test Run Route'}</span>
+                </button>
+              </div>
+
+              {/* Status transition button */}
+              {getNextAction(selectedDelivery.status) && (
+                <button
+                  onClick={() => handleUpdateStatus(selectedDelivery.id, getNextAction(selectedDelivery.status)!.next)}
+                  className={`inline-flex items-center gap-1.5 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-xs transition-transform active:scale-95 cursor-pointer ${getNextAction(selectedDelivery.status)!.color}`}
+                >
+                  <span>{getNextAction(selectedDelivery.status)!.label}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ── FILTER TABS: ALL / ACTIVE / DELIVERED & REGIONS ──────── */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 scrollbar-none">
+            <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 shadow-xs shrink-0">
+              {['ALL', 'ACTIVE', 'DELIVERED'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    statusFilter === st
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {st === 'ALL' ? 'All Dispatches' : st === 'ACTIVE' ? 'In Progress' : 'Delivered'}
+                </button>
+              ))}
+            </div>
+
+            {/* Region Dropdown */}
+            <select
+              value={filterRegion}
+              onChange={(e) => setFilterRegion(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-2xl text-xs font-semibold text-slate-700 shadow-xs focus:outline-blue-500 shrink-0"
+            >
+              <option value="All">🇬🇭 All 16 Regions</option>
+              {Object.keys(GHANA_REGIONS).map((r) => (
+                <option key={r} value={r}>
+                  {r} Region
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
-        {/* Content Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Deliveries List */}
-          <div className="lg:col-span-1 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                Ghana Deliveries ({deliveries.length})
-              </h3>
-
-              <div className="relative">
-                <select
-                  value={filterRegion}
-                  onChange={(e) => setFilterRegion(e.target.value)}
-                  className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-2.5 py-1.5 rounded-xl border border-slate-300 focus:outline-emerald-600 cursor-pointer"
-                >
-                  <option value="All">All 16 Regions</option>
-                  {Object.keys(GHANA_REGIONS).map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        {/* ── DISPATCH ORDERS CARDS LIST ──────────────────────────── */}
+        <div className="space-y-3">
+          {isLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="bg-white rounded-2xl p-4 border border-slate-200 animate-pulse h-28" />
+              ))}
             </div>
-
-            {isLoading ? (
-              <div className="text-xs text-slate-400 py-6 text-center">Loading deliveries...</div>
-            ) : deliveries.length === 0 ? (
-              <div className="p-6 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-400">
-                No active delivery jobs currently.
+          ) : filteredDeliveries.length === 0 ? (
+            <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-slate-200/80 shadow-xs max-w-md mx-auto my-6">
+              <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                <Truck className="w-7 h-7" />
               </div>
-            ) : (
-              (filterRegion === 'All'
-                ? deliveries
-                : deliveries.filter((d) => {
-                    const p = (d.pickup_location || '').toLowerCase();
-                    const dl = (d.delivery_location || '').toLowerCase();
-                    const r = filterRegion.toLowerCase();
-                    return p.includes(r) || dl.includes(r);
-                  })
-              ).map((del) => (
+              <h3 className="font-extrabold text-slate-900 text-base mb-1">No Active Transporter Dispatches</h3>
+              <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+                When buyers place orders for farm produce, pickup assignments and route coordinates will show here in real-time.
+              </p>
+            </div>
+          ) : (
+            filteredDeliveries.map((del) => {
+              const isSelected = selectedDelivery?.id === del.id;
+              const nextAct = getNextAction(del.status);
+              return (
                 <div
                   key={del.id}
                   onClick={() => setSelectedDelivery(del)}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                    selectedDelivery?.id === del.id
-                      ? 'bg-blue-50/50 border-blue-500 shadow-xs'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  className={`bg-white rounded-2xl border p-4 shadow-xs transition-all cursor-pointer space-y-3 ${
+                    isSelected
+                      ? 'border-blue-500 ring-2 ring-blue-500/20'
+                      : 'border-slate-200/80 hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <span className="text-xs font-bold text-slate-900">Delivery #{del.id}</span>
-                      <div className="text-[11px] font-mono text-slate-500">Order #{del.order_id}</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-extrabold text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded-lg">
+                        Dispatch #{del.id}
+                      </span>
+                      {del.order?.order_number && (
+                        <span className="text-xs font-semibold text-slate-500">
+                          (Order {del.order.order_number})
+                        </span>
+                      )}
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
                         del.status === 'DELIVERED'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : del.status === 'IN_TRANSIT'
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-blue-50 text-blue-700 border border-blue-200'
                       }`}
                     >
                       {del.status}
                     </span>
                   </div>
 
-                  <div className="text-xs text-slate-600 space-y-1">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">To: {del.delivery_location}</span>
+                  {/* Pickup & Destination Addresses */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div className="flex items-start gap-2 bg-emerald-50/50 p-2.5 rounded-xl border border-emerald-100/60">
+                      <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-[10px] font-bold text-emerald-900 uppercase">Farm Gate Pickup</div>
+                        <div className="text-slate-800 font-medium truncate">{del.pickup_location}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2 bg-blue-50/50 p-2.5 rounded-xl border border-blue-100/60">
+                      <Navigation className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-[10px] font-bold text-blue-900 uppercase">Buyer Doorstep</div>
+                        <div className="text-slate-800 font-medium truncate">{del.delivery_location}</div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
 
-          {/* Active Delivery Detail & Milestone Stepper */}
-          <div className="lg:col-span-2 space-y-6">
-            {selectedDelivery ? (
-              <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-6">
-                <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-slate-100 pb-4">
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-900">
-                      Tracking Order #{selectedDelivery.order_id}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Delivery Agent: {selectedDelivery.delivery_agent_name || 'Assigned Agent'}
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono font-bold bg-slate-100 px-3 py-1.5 rounded-xl text-slate-700">
-                    Status: {selectedDelivery.status}
-                  </span>
-                </div>
-
-                {/* Milestone Stepper (PRD Section 12) */}
-                <div>
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">
-                    Delivery Progression Pipeline
-                  </h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {STATUS_STEPS.map((step, idx) => {
-                      const isCurrent = selectedDelivery.status === step;
-                      const isCompleted = STATUS_STEPS.indexOf(selectedDelivery.status) >= idx;
-
+                  {/* Status Stepper Progression */}
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400 font-bold overflow-x-auto scrollbar-none gap-2">
+                    {STATUS_STEPS.map((st, i) => {
+                      const currIdx = STATUS_STEPS.indexOf(del.status);
+                      const isDone = i <= currIdx;
                       return (
-                        <div
-                          key={step}
-                          className={`p-3 rounded-xl border text-center transition-all ${
-                            isCurrent
-                              ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-xs'
-                              : isCompleted
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold'
-                              : 'bg-slate-50 text-slate-400 border-slate-200'
-                          }`}
-                        >
-                          <div className="text-[10px] uppercase tracking-wider mb-0.5">Step {idx + 1}</div>
-                          <div className="text-xs">{step}</div>
+                        <div key={st} className="flex items-center gap-1 shrink-0">
+                          <span
+                            className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] ${
+                              isDone ? 'bg-blue-600 text-white font-bold' : 'bg-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {isDone ? '✓' : i + 1}
+                          </span>
+                          <span className={isDone ? 'text-blue-900 font-extrabold' : 'text-slate-400'}>
+                            {st}
+                          </span>
+                          {i < STATUS_STEPS.length - 1 && <span className="text-slate-300">→</span>}
                         </div>
                       );
                     })}
                   </div>
-                </div>
 
-                {/* Action Trigger for Delivery Agent */}
-                {user?.role === 'delivery_agent' || user?.role === 'admin' ? (
-                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-800">
-                        Dispatch Operations & Live Telemetry
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-mono">
-                        PRD Sections 12 & 13 • OpenStreetMap GPS
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* Step-by-step advance */}
-                      {STATUS_STEPS.map((step, idx) => {
-                        const currentIdx = STATUS_STEPS.indexOf(selectedDelivery.status);
-                        if (idx !== currentIdx + 1) return null;
-
-                        return (
-                          <button
-                            key={step}
-                            onClick={() => handleUpdateStatus(selectedDelivery.id, step)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            Advance to {step}
-                          </button>
-                        );
-                      })}
-
-                      {/* Real Physical Device GPS Button */}
+                  {/* Transporter Quick Transition Button */}
+                  {nextAct && (
+                    <div className="pt-2 flex justify-end">
                       <button
-                        type="button"
-                        onClick={() => handleBroadcastDeviceGps(selectedDelivery.id)}
-                        disabled={isLocating}
-                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors disabled:bg-blue-300"
-                        title="Acquire coordinates from your actual phone/laptop browser GPS"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUpdateStatus(del.id, nextAct.next);
+                        }}
+                        className={`inline-flex items-center gap-1.5 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs transition-transform active:scale-95 cursor-pointer shadow-xs ${nextAct.color}`}
                       >
-                        <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
-                        {isLocating ? 'Acquiring GPS...' : 'Broadcast My Real Device GPS'}
+                        <span>{nextAct.label}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </button>
-
-                      {/* Simulated Live Drive Along Takoradi Waypoints */}
-                      <button
-                        type="button"
-                        onClick={() => handleSimulateLiveDrive(selectedDelivery.id)}
-                        disabled={isSimulating}
-                        className="bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors disabled:bg-slate-600"
-                        title="Demonstrate live GPS transit from Mpohor Farm Gate to TTU Campus"
-                      >
-                        <Truck className={`w-3.5 h-3.5 ${isSimulating ? 'animate-bounce' : ''}`} />
-                        {isSimulating ? 'Driving Along Takoradi Roads...' : 'Simulate Live Drive (Takoradi)'}
-                      </button>
-
-                      {selectedDelivery.status === 'DELIVERED' && (
-                        <span className="text-xs text-emerald-700 font-bold flex items-center gap-1 py-1">
-                          <CheckCircle2 className="w-4 h-4" /> Package Delivered & Signed for.
-                        </span>
-                      )}
                     </div>
-                  </div>
-                ) : (
-                  <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 text-blue-900 text-xs flex items-center gap-2">
-                    <Navigation className="w-4 h-4 text-blue-600 shrink-0 animate-pulse" />
-                    <span>
-                      <strong>Live Tracking Active:</strong> Your dispatch courier's GPS location is streaming live on OpenStreetMap above.
-                    </span>
-                  </div>
-                )}
-
-                {/* Location Waypoints & Simulated GPS Map View (PRD Section 13) */}
-                <div className="space-y-3">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                    Location Events & GPS Breadcrumbs (OpenStreetMap Coordinates)
-                  </h4>
-
-                  {/* Interactive OpenStreetMap Component */}
-                  <DeliveryMap
-                    currentLat={selectedDelivery.current_lat}
-                    currentLng={selectedDelivery.current_lng}
-                    locationName={selectedDelivery.location_events?.[selectedDelivery.location_events.length - 1]?.location_name}
-                    status={selectedDelivery.status}
-                    pickupLocation={selectedDelivery.pickup_location}
-                    deliveryLocation={selectedDelivery.delivery_location}
-                    locationEvents={selectedDelivery.location_events}
-                  />
-
-                  {/* Breadcrumb events history */}
-                  <div className="space-y-2 mt-3">
-                    {selectedDelivery.location_events?.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-2">
-                          <MapPin className="w-3.5 h-3.5 text-blue-500" />
-                          <span className="font-semibold text-slate-800">{ev.location_name}</span>
-                          <span className="text-[10px] font-mono text-slate-400">
-                            ({ev.latitude.toFixed(4)}, {ev.longitude.toFixed(4)})
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {new Date(ev.timestamp).toLocaleTimeString()}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center text-xs text-slate-400">
-                Select a delivery job to inspect tracking details.
-              </div>
-            )}
-          </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
   );
 };
-

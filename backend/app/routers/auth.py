@@ -82,18 +82,19 @@ def verify_otp(req: OTPVerify, request: Request, db: Session = Depends(get_db)):
 @router.post("/register", response_model=Token)
 def register(user_in: UserRegister, request: Request, db: Session = Depends(get_db)):
     # Prevent unauthorized privilege escalation
-    if user_in.role == "admin" or user_in.role not in ["buyer", "farmer", "delivery_agent"]:
+    if user_in.role == "admin" or user_in.role not in ["buyer", "farmer", "delivery_agent", "transporter"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="System Administrator accounts cannot be self-registered publicly. Administrators must log in using system master credentials."
         )
 
-    # Trust & Compliance Verification: Farmers and Delivery Agents must supply National ID (Ghana Card / ID)
-    if user_in.role in ["farmer", "delivery_agent"]:
+    # Trust & Compliance Verification: Farmers and Transporters must supply National ID (Ghana Card / ID)
+    if user_in.role in ["farmer", "delivery_agent", "transporter"]:
         if not user_in.national_id or not user_in.national_id.strip():
+            role_label = "Transporter" if user_in.role in ["delivery_agent", "transporter"] else "Farmer"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"National ID (Ghana Card / Citizen ID) is strictly required for {user_in.role.replace('_', ' ')} registration to improve trust and accountability."
+                detail=f"National ID (Ghana Card / Citizen ID) is strictly required for {role_label} registration to improve trust and accountability."
             )
 
     # Normalize email: trim leading/trailing whitespace and convert to lowercase
