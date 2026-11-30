@@ -22,7 +22,8 @@ import {
   Tag,
   PhoneCall,
   CheckCircle2,
-  Heart
+  Heart,
+  Sprout
 } from 'lucide-react';
 import { Product } from '../types';
 import { apiRequest } from '../api';
@@ -73,9 +74,10 @@ export const MarketplacePage: React.FC = () => {
       if (selectedRegion !== 'All') queryParams.append('location', selectedRegion);
       if (maxPrice < 400) queryParams.append('max_price', maxPrice.toString());
       const data = await apiRequest<Product[]>(`/products?${queryParams.toString()}`);
-      setProducts(data);
+      setProducts(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Error fetching products:', err);
+      setProducts([]);
     } finally {
       setIsLoading(false);
     }
@@ -84,9 +86,10 @@ export const MarketplacePage: React.FC = () => {
   const fetchRecommendations = async () => {
     try {
       const data = await apiRequest<Product[]>('/recommendations?limit=4');
-      setRecommendations(data);
+      setRecommendations(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Error fetching recommendations:', err);
+      setRecommendations([]);
     }
   };
 
