@@ -605,6 +605,7 @@ async def live_stream_websocket(
     """
     WebSocket endpoint for real-time live room updates & WebRTC host->audience signaling.
     Strictly validates server-issued short-lived stream_token and rejects expired/invalid tokens.
+    Uses unique conn_id per socket so multiple tabs/devices never overwrite each other.
     """
     payload = verify_stream_token(stream_token, expected_stream_id=stream_id)
     if not payload:
@@ -613,8 +614,20 @@ async def live_stream_websocket(
 
     user_id = int(payload["uid"])
     role = payload["role"]
+    conn_id = uuid.uuid4().hex[:12]
 
-    await live_room_manager.connect(stream_id, user_id, role, websocket)
+    await live_room_manager.connect(stream_id, conn_id, user_id, role, websocket)
+
+    # Tell participant their own conn_id and current host media state
+    host_entry = live_room_manager.get_host_entry(stream_id)
+    await websocket.send_json({
+        "type": "welcome",
+        "conn_id": conn_id,
+        "role": role,
+        "host_online": host_entry is not None,
+        "host_has_video": bool(host_entry and host_entry.get("has_video")),
+        "host_has_audio": bool(host_entry and host_entry.get("has_audio")),
+    })
 
     # Sync viewer count when participant connects
     viewer_count = live_room_manager.get_viewer_count(stream_id)
@@ -630,6 +643,7 @@ async def live_stream_websocket(
             try:
                 await host_ws.send_json({
                     "type": "viewer_ready",
+                    "viewer_conn_id": conn_id,
                     "viewer_id": user_id,
                 })
             except Exception:
@@ -638,6 +652,7 @@ async def live_stream_websocket(
         # Notify all waiting viewers that host broadcaster is online
         await live_room_manager.broadcast_room(stream_id, {
             "type": "host_online",
+            "host_conn_id": conn_id,
             "host_id": user_id,
         })
 
@@ -651,31 +666,44 @@ async def live_stream_websocket(
                 if role != "host":
                     await websocket.send_json({"type": "error", "detail": "Audience members cannot publish video/audio"})
                     continue
-                target_id = data.get("target_user_id")
-                if target_id is not None:
-                    await live_room_manager.send_to_user(stream_id, int(target_id), {
+                target_conn_id = data.get("target_conn_id")
+                if target_conn_id:
+                    await live_room_manager.send_to_conn(stream_id, str(target_conn_id), {
                         "type": "webrtc_offer",
+                        "from_conn_id": conn_id,
                         "from_user_id": user_id,
                         "sdp": data.get("sdp"),
                     })
 
             elif msg_type == "webrtc_answer":
-                target_id = data.get("target_user_id")
-                if target_id is not None:
-                    await live_room_manager.send_to_user(stream_id, int(target_id), {
+                target_conn_id = data.get("target_conn_id")
+                if target_conn_id:
+                    await live_room_manager.send_to_conn(stream_id, str(target_conn_id), {
                         "type": "webrtc_answer",
+                        "from_conn_id": conn_id,
                         "from_user_id": user_id,
                         "sdp": data.get("sdp"),
                     })
 
             elif msg_type == "webrtc_ice":
-                target_id = data.get("target_user_id")
-                if target_id is not None:
-                    await live_room_manager.send_to_user(stream_id, int(target_id), {
+                target_conn_id = data.get("target_conn_id")
+                if target_conn_id:
+                    await live_room_manager.send_to_conn(stream_id, str(target_conn_id), {
                         "type": "webrtc_ice",
+                        "from_conn_id": conn_id,
                         "from_user_id": user_id,
                         "candidate": data.get("candidate"),
                     })
+
+            elif msg_type == "host_media_status" and role == "host":
+                has_video = bool(data.get("has_video"))
+                has_audio = bool(data.get("has_audio"))
+                live_room_manager.set_host_media_status(stream_id, conn_id, has_video, has_audio)
+                await live_room_manager.broadcast_room(stream_id, {
+                    "type": "host_media_status",
+                    "has_video": has_video,
+                    "has_audio": has_audio,
+                })
 
             elif msg_type == "viewer_ready" and role == "audience":
                 host_ws = live_room_manager.get_host_ws(stream_id)
@@ -683,6 +711,7 @@ async def live_stream_websocket(
                     try:
                         await host_ws.send_json({
                             "type": "viewer_ready",
+                            "viewer_conn_id": conn_id,
                             "viewer_id": user_id,
                         })
                     except Exception:
@@ -691,7 +720,11 @@ async def live_stream_websocket(
     except WebSocketDisconnect:
         pass
     finally:
-        live_room_manager.disconnect(stream_id, user_id, websocket)
+        live_room_manager.disconnect(stream_id, conn_id)
+        if role == "host":
+            await live_room_manager.broadcast_room(stream_id, {
+                "type": "host_offline",
+            })
         updated_count = live_room_manager.get_viewer_count(stream_id)
         await live_room_manager.broadcast_room(stream_id, {
             "type": "viewer_count",

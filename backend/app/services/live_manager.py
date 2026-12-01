@@ -85,40 +85,57 @@ class LiveRoomManager:
     - Real-time comments & moderation events
     - Concurrent viewer counts
     - Peer-to-peer WebRTC broadcast signaling (host -> audience)
+    Keyed by unique conn_id so multiple tabs (even same account) never collide.
     """
     def __init__(self):
-        # stream_id -> dict[user_id, dict[role, list[WebSocket]]]
-        self.rooms: Dict[int, Dict[int, Dict[str, Any]]] = {}
+        # stream_id -> dict[conn_id, dict[user_id, role, ws, has_video, has_audio]]
+        self.rooms: Dict[int, Dict[str, Dict[str, Any]]] = {}
 
-    async def connect(self, stream_id: int, user_id: int, role: str, websocket: WebSocket):
+    async def connect(self, stream_id: int, conn_id: str, user_id: int, role: str, websocket: WebSocket):
         await websocket.accept()
         room = self.rooms.setdefault(stream_id, {})
-        room[user_id] = {"role": role, "ws": websocket}
+        room[conn_id] = {
+            "conn_id": conn_id,
+            "user_id": user_id,
+            "role": role,
+            "ws": websocket,
+            "has_video": False,
+            "has_audio": False,
+        }
 
-    def disconnect(self, stream_id: int, user_id: int, websocket: Optional[WebSocket] = None):
+    def disconnect(self, stream_id: int, conn_id: str):
         room = self.rooms.get(stream_id)
         if not room:
             return
-        entry = room.get(user_id)
-        if entry and (websocket is None or entry.get("ws") == websocket):
-            room.pop(user_id, None)
+        room.pop(conn_id, None)
         if not room:
             self.rooms.pop(stream_id, None)
+
+    def set_host_media_status(self, stream_id: int, conn_id: str, has_video: bool, has_audio: bool):
+        room = self.rooms.get(stream_id, {})
+        entry = room.get(conn_id)
+        if entry and entry.get("role") == "host":
+            entry["has_video"] = has_video
+            entry["has_audio"] = has_audio
 
     def get_viewer_count(self, stream_id: int) -> int:
         room = self.rooms.get(stream_id, {})
         return sum(1 for info in room.values() if info.get("role") == "audience")
 
-    def get_host_ws(self, stream_id: int) -> Optional[WebSocket]:
+    def get_host_entry(self, stream_id: int) -> Optional[Dict[str, Any]]:
         room = self.rooms.get(stream_id, {})
         for info in room.values():
             if info.get("role") == "host":
-                return info.get("ws")
+                return info
         return None
 
-    async def send_to_user(self, stream_id: int, target_user_id: int, message: dict):
+    def get_host_ws(self, stream_id: int) -> Optional[WebSocket]:
+        entry = self.get_host_entry(stream_id)
+        return entry.get("ws") if entry else None
+
+    async def send_to_conn(self, stream_id: int, target_conn_id: str, message: dict):
         room = self.rooms.get(stream_id, {})
-        entry = room.get(target_user_id)
+        entry = room.get(target_conn_id)
         if entry and entry.get("ws"):
             try:
                 await entry["ws"].send_json(message)
@@ -127,7 +144,7 @@ class LiveRoomManager:
 
     async def broadcast_room(self, stream_id: int, message: dict):
         room = self.rooms.get(stream_id, {})
-        for uid, entry in list(room.items()):
+        for cid, entry in list(room.items()):
             ws = entry.get("ws")
             if ws:
                 try:

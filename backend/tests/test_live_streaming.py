@@ -190,3 +190,64 @@ def test_live_product_attachment_restrictions_and_moderation(
     )
     assert restore.status_code == 200
     assert restore.json()["is_live_suspended"] is False
+
+
+def test_websocket_multi_tab_signaling_and_media_status(client, farmer_token, buyer_token):
+    farmer_headers = {"Authorization": f"Bearer {farmer_token}"}
+    buyer_headers = {"Authorization": f"Bearer {buyer_token}"}
+
+    stream = client.post(
+        "/api/live/streams",
+        json={"title": "WebRTC Signaling Verification"},
+        headers=farmer_headers,
+    ).json()
+    stream_id = stream["id"]
+
+    host_cred = client.post(f"/api/live/streams/{stream_id}/start", headers=farmer_headers).json()
+    buyer_cred = client.post(f"/api/live/streams/{stream_id}/join", headers=buyer_headers).json()
+
+    # Host and viewer connect via WebSocket using server-issued stream tokens
+    with client.websocket_connect(f"/api/live/ws/{stream_id}?stream_token={host_cred['token']}") as host_ws:
+        welcome_host = host_ws.receive_json()
+        assert welcome_host["type"] == "welcome"
+        assert welcome_host["role"] == "host"
+        host_conn_id = welcome_host["conn_id"]
+
+        # Consume initial viewer_count and host_online broadcasts
+        _ = host_ws.receive_json()
+        _ = host_ws.receive_json()
+
+        host_ws.send_json({"type": "host_media_status", "has_video": True, "has_audio": True})
+        media_msg = host_ws.receive_json()
+        assert media_msg["type"] == "host_media_status"
+        assert media_msg["has_video"] is True
+        assert media_msg["has_audio"] is True
+
+        with client.websocket_connect(f"/api/live/ws/{stream_id}?stream_token={buyer_cred['token']}") as buyer_ws:
+            welcome_buyer = buyer_ws.receive_json()
+            assert welcome_buyer["type"] == "welcome"
+            assert welcome_buyer["role"] == "audience"
+            assert welcome_buyer["host_has_video"] is True
+            assert welcome_buyer["host_has_audio"] is True
+            buyer_conn_id = welcome_buyer["conn_id"]
+
+            # Host receives viewer_ready with viewer_conn_id (after viewer_count)
+            msg1 = host_ws.receive_json()
+            msg2 = host_ws.receive_json()
+            msgs = [msg1, msg2]
+            ready = next(m for m in msgs if m["type"] == "viewer_ready")
+            assert ready["viewer_conn_id"] == buyer_conn_id
+
+            # Host sends WebRTC offer targeted to buyer_conn_id
+            host_ws.send_json({
+                "type": "webrtc_offer",
+                "target_conn_id": buyer_conn_id,
+                "sdp": {"type": "offer", "sdp": "v=0-fake-offer"},
+            })
+            _ = buyer_ws.receive_json()  # viewer_count
+            offer_msg = buyer_ws.receive_json()
+            assert offer_msg["type"] == "webrtc_offer"
+            assert offer_msg["from_conn_id"] == host_conn_id
+
+    client.post(f"/api/live/streams/{stream_id}/end", headers=farmer_headers)
+

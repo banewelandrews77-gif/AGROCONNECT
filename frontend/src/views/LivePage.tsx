@@ -7,6 +7,8 @@ import {
   VideoOff,
   Mic,
   MicOff,
+  Volume2,
+  VolumeX,
   Users,
   MessageSquare,
   Send,
@@ -18,7 +20,6 @@ import {
   Sprout,
   MapPin,
   Clock,
-  Check,
   AlertTriangle,
   RefreshCw,
   PhoneOff,
@@ -35,8 +36,11 @@ import { LiveStream, LiveComment, LiveTokenPayload, Product, Farmer } from '../t
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { Link } from '../components/NavigationAdapter';
 
-const ICE_SERVERS = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+const ICE_SERVERS: RTCConfiguration = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
 };
 
 const REPORT_REASONS = [
@@ -51,7 +55,7 @@ export const LivePage: React.FC = () => {
   const { addToCart } = useCart();
   const toast = useToast();
 
-  // Navigation Mode: Discover feed | Farmer Go-Live Studio | Audience Watch Theater | History
+  // Navigation Mode
   const [mode, setMode] = useState<'discover' | 'studio' | 'watch' | 'history'>('discover');
   const [liveStreams, setLiveStreams] = useState<LiveStream[]>([]);
   const [pastStreams, setPastStreams] = useState<LiveStream[]>([]);
@@ -59,7 +63,7 @@ export const LivePage: React.FC = () => {
   const [farmerProducts, setFarmerProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Active Session State (shared for Watch & Studio)
+  // Active Session State
   const [activeStream, setActiveStream] = useState<LiveStream | null>(null);
   const [streamCreds, setStreamCreds] = useState<LiveTokenPayload | null>(null);
   const [comments, setComments] = useState<LiveComment[]>([]);
@@ -67,6 +71,14 @@ export const LivePage: React.FC = () => {
   const [isSendingComment, setIsSendingComment] = useState(false);
   const [connectionState, setConnectionState] = useState<'idle' | 'connecting' | 'connected' | 'reconnecting' | 'ended'>('idle');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+
+  // Media / WebRTC UI State
+  const [isInsecureOrigin, setIsInsecureOrigin] = useState(false);
+  const [hostHasVideo, setHostHasVideo] = useState(false);
+  const [hostHasAudio, setHostHasAudio] = useState(false);
+  const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
+  const [isViewerMuted, setIsViewerMuted] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   // Farmer Studio Setup State
   const [title, setTitle] = useState('');
@@ -86,34 +98,75 @@ export const LivePage: React.FC = () => {
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localMediaRef = useRef<MediaStream | null>(null);
+  const remoteMediaRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const peerConnectionsRef = useRef<Map<number, RTCPeerConnection>>(new Map());
+  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const commentsEndRef = useRef<HTMLDivElement>(null);
 
   const isFarmerOrAdmin = user?.role === 'farmer' || user?.role === 'admin';
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const insecure = !window.isSecureContext || !navigator.mediaDevices?.getUserMedia;
+      setIsInsecureOrigin(insecure);
+    }
+  }, []);
+
   /* ── CLEANUP MEDIA & WEBRTC RESOURCES ──────────────────────── */
   const cleanupConnections = useCallback(() => {
     if (wsRef.current) {
-      wsRef.current.close();
+      try {
+        wsRef.current.close();
+      } catch {}
       wsRef.current = null;
     }
     peerConnectionsRef.current.forEach((pc) => {
-      try { pc.close(); } catch {}
+      try {
+        pc.close();
+      } catch {}
     });
     peerConnectionsRef.current.clear();
+    pendingIceRef.current.clear();
 
     if (localMediaRef.current) {
       localMediaRef.current.getTracks().forEach((track) => track.stop());
       localMediaRef.current = null;
     }
+    if (remoteMediaRef.current) {
+      remoteMediaRef.current.getTracks().forEach((track) => track.stop());
+      remoteMediaRef.current = null;
+    }
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    setHasRemoteMedia(false);
+    setAutoplayBlocked(false);
+    setHostHasVideo(false);
+    setHostHasAudio(false);
   }, []);
 
   useEffect(() => {
     return () => cleanupConnections();
   }, [cleanupConnections]);
+
+  /* ── KEEP LOCAL VIDEO PREVIEW BOUND TO MEDIASTREAM ─────────── */
+  useEffect(() => {
+    if (mode === 'studio' && localVideoRef.current && localMediaRef.current) {
+      if (localVideoRef.current.srcObject !== localMediaRef.current) {
+        localVideoRef.current.srcObject = localMediaRef.current;
+      }
+      localVideoRef.current.play().catch(() => {});
+    }
+  }, [mode, activeStream?.id, isCamOn, isMicOn]);
+
+  /* ── KEEP REMOTE VIDEO BOUND TO STREAM ─────────────────────── */
+  useEffect(() => {
+    if (mode === 'watch' && remoteVideoRef.current && remoteMediaRef.current) {
+      if (remoteVideoRef.current.srcObject !== remoteMediaRef.current) {
+        remoteVideoRef.current.srcObject = remoteMediaRef.current;
+      }
+    }
+  }, [mode, hasRemoteMedia]);
 
   /* ── LOAD DISCOVERY STREAMS & FARMER DATA ──────────────────── */
   const fetchDiscovery = async () => {
@@ -163,11 +216,56 @@ export const LivePage: React.FC = () => {
     commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [comments]);
 
+  /* ── HELPER: CAPTURE CAMERA & MICROPHONE ───────────────────── */
+  const acquireMediaStream = async (): Promise<MediaStream | null> => {
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      toast.error(
+        'Camera and microphone are blocked on non-HTTPS LAN URLs. Open http://localhost:3000/live or use HTTPS.',
+        'Secure Context Required'
+      );
+      return null;
+    }
+
+    // 1. Try video + audio
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: { echoCancellation: true, noiseSuppression: true }
+      });
+    } catch {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } catch {
+        // 2. Fallback to voice-only audio broadcast if no webcam available
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: { echoCancellation: true, noiseSuppression: true }
+          });
+          toast.warning('No camera detected — broadcasting live voice audio & chat!', 'Voice Mode Active');
+          return audioOnly;
+        } catch {
+          toast.warning('Camera and microphone permissions were denied or unavailable.');
+          return null;
+        }
+      }
+    }
+  };
+
+  const broadcastHostMediaState = useCallback((ws: WebSocket | null, media: MediaStream | null, camOn: boolean, micOn: boolean) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const hasVideo = Boolean(media && media.getVideoTracks().length > 0 && camOn);
+    const hasAudio = Boolean(media && media.getAudioTracks().length > 0 && micOn);
+    ws.send(JSON.stringify({ type: 'host_media_status', has_video: hasVideo, has_audio: hasAudio }));
+  }, []);
+
   /* ── WEBSOCKET + WEBRTC SIGNALING CONNECTION ───────────────── */
   const connectRoomSocket = useCallback(
     (streamId: number, creds: LiveTokenPayload) => {
       if (wsRef.current) {
-        wsRef.current.close();
+        try {
+          wsRef.current.close();
+        } catch {}
       }
       setConnectionState('connecting');
 
@@ -178,9 +276,24 @@ export const LivePage: React.FC = () => {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      const flushIceCandidates = async (peerKey: string, pc: RTCPeerConnection) => {
+        const queued = pendingIceRef.current.get(peerKey) || [];
+        pendingIceRef.current.delete(peerKey);
+        for (const cand of queued) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(cand));
+          } catch {}
+        }
+      };
+
       ws.onopen = () => {
         setConnectionState('connected');
-        if (creds.role === 'audience') {
+        if (creds.role === 'host') {
+          const media = localMediaRef.current;
+          const v = Boolean(media && media.getVideoTracks().some((t) => t.enabled));
+          const a = Boolean(media && media.getAudioTracks().some((t) => t.enabled));
+          broadcastHostMediaState(ws, media, v, a);
+        } else {
           ws.send(JSON.stringify({ type: 'viewer_ready' }));
         }
       };
@@ -189,7 +302,19 @@ export const LivePage: React.FC = () => {
         try {
           const msg = JSON.parse(event.data);
 
-          if (msg.type === 'new_comment' && msg.comment) {
+          if (msg.type === 'welcome') {
+            if (creds.role === 'audience') {
+              setHostHasVideo(Boolean(msg.host_has_video));
+              setHostHasAudio(Boolean(msg.host_has_audio));
+            }
+          } else if (msg.type === 'host_media_status') {
+            setHostHasVideo(Boolean(msg.has_video));
+            setHostHasAudio(Boolean(msg.has_audio));
+          } else if (msg.type === 'host_offline') {
+            setHostHasVideo(false);
+            setHostHasAudio(false);
+            setHasRemoteMedia(false);
+          } else if (msg.type === 'new_comment' && msg.comment) {
             setComments((prev) =>
               prev.some((c) => c.id === msg.comment.id) ? prev : [...prev, msg.comment]
             );
@@ -203,18 +328,28 @@ export const LivePage: React.FC = () => {
             );
           } else if (msg.type === 'stream_ended') {
             setConnectionState('ended');
+            setHasRemoteMedia(false);
             setActiveStream((prev) => (prev ? { ...prev, status: msg.status || 'ENDED' } : prev));
             toast.info('This live broadcast has ended.');
-          } else if (msg.type === 'viewer_ready' && creds.role === 'host' && localMediaRef.current) {
-            // Host creates WebRTC offer for newly joined viewer
-            const viewerId = Number(msg.viewer_id);
-            const existingPc = peerConnectionsRef.current.get(viewerId);
+          } else if (msg.type === 'viewer_ready' && creds.role === 'host') {
+            const media = localMediaRef.current;
+            const viewerConnId = String(msg.viewer_conn_id || msg.viewer_id);
+            if (!media || media.getTracks().length === 0) {
+              // Still let viewer know host is online without media tracks yet
+              const v = false;
+              const a = false;
+              broadcastHostMediaState(ws, null, v, a);
+              return;
+            }
+
+            const existingPc = peerConnectionsRef.current.get(viewerConnId);
             if (existingPc) existingPc.close();
+            pendingIceRef.current.delete(viewerConnId);
 
             const pc = new RTCPeerConnection(ICE_SERVERS);
-            peerConnectionsRef.current.set(viewerId, pc);
-            localMediaRef.current.getTracks().forEach((track) => {
-              pc.addTrack(track, localMediaRef.current!);
+            peerConnectionsRef.current.set(viewerConnId, pc);
+            media.getTracks().forEach((track) => {
+              pc.addTrack(track, media);
             });
 
             pc.onicecandidate = (ev) => {
@@ -222,7 +357,7 @@ export const LivePage: React.FC = () => {
                 ws.send(
                   JSON.stringify({
                     type: 'webrtc_ice',
-                    target_user_id: viewerId,
+                    target_conn_id: viewerConnId,
                     candidate: ev.candidate
                   })
                 );
@@ -235,7 +370,7 @@ export const LivePage: React.FC = () => {
               ws.send(
                 JSON.stringify({
                   type: 'webrtc_offer',
-                  target_user_id: viewerId,
+                  target_conn_id: viewerConnId,
                   sdp: offer
                 })
               );
@@ -243,16 +378,44 @@ export const LivePage: React.FC = () => {
           } else if (msg.type === 'host_online' && creds.role === 'audience') {
             ws.send(JSON.stringify({ type: 'viewer_ready' }));
           } else if (msg.type === 'webrtc_offer' && creds.role === 'audience') {
-            const hostId = Number(msg.from_user_id);
-            const existingPc = peerConnectionsRef.current.get(hostId);
+            const hostConnId = String(msg.from_conn_id || msg.from_user_id);
+            const existingPc = peerConnectionsRef.current.get(hostConnId);
             if (existingPc) existingPc.close();
 
             const pc = new RTCPeerConnection(ICE_SERVERS);
-            peerConnectionsRef.current.set(hostId, pc);
+            peerConnectionsRef.current.set(hostConnId, pc);
+
+            const inboundStream = new MediaStream();
+            remoteMediaRef.current = inboundStream;
+            if (remoteVideoRef.current) {
+              remoteVideoRef.current.srcObject = inboundStream;
+            }
 
             pc.ontrack = (ev) => {
-              if (remoteVideoRef.current && ev.streams[0]) {
-                remoteVideoRef.current.srcObject = ev.streams[0];
+              inboundStream.addTrack(ev.track);
+              setHasRemoteMedia(true);
+              if (ev.track.kind === 'video') setHostHasVideo(true);
+              if (ev.track.kind === 'audio') setHostHasAudio(true);
+
+              const videoEl = remoteVideoRef.current;
+              if (videoEl) {
+                if (videoEl.srcObject !== inboundStream) {
+                  videoEl.srcObject = inboundStream;
+                }
+                videoEl.muted = false;
+                videoEl
+                  .play()
+                  .then(() => {
+                    setIsViewerMuted(false);
+                    setAutoplayBlocked(false);
+                  })
+                  .catch(() => {
+                    // Autoplay with sound was blocked by browser policy -> play muted & show Unmute pill!
+                    videoEl.muted = true;
+                    setIsViewerMuted(true);
+                    setAutoplayBlocked(true);
+                    videoEl.play().catch(() => {});
+                  });
               }
             };
 
@@ -261,7 +424,7 @@ export const LivePage: React.FC = () => {
                 ws.send(
                   JSON.stringify({
                     type: 'webrtc_ice',
-                    target_user_id: hostId,
+                    target_conn_id: hostConnId,
                     candidate: ev.candidate
                   })
                 );
@@ -269,30 +432,37 @@ export const LivePage: React.FC = () => {
             };
 
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            await flushIceCandidates(hostConnId, pc);
+
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             if (ws.readyState === WebSocket.OPEN) {
               ws.send(
                 JSON.stringify({
                   type: 'webrtc_answer',
-                  target_user_id: hostId,
+                  target_conn_id: hostConnId,
                   sdp: answer
                 })
               );
             }
           } else if (msg.type === 'webrtc_answer' && creds.role === 'host') {
-            const viewerId = Number(msg.from_user_id);
-            const pc = peerConnectionsRef.current.get(viewerId);
+            const viewerConnId = String(msg.from_conn_id || msg.from_user_id);
+            const pc = peerConnectionsRef.current.get(viewerConnId);
             if (pc && pc.signalingState !== 'stable') {
               await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+              await flushIceCandidates(viewerConnId, pc);
             }
           } else if (msg.type === 'webrtc_ice' && msg.candidate) {
-            const peerId = Number(msg.from_user_id);
-            const pc = peerConnectionsRef.current.get(peerId);
-            if (pc) {
+            const peerConnId = String(msg.from_conn_id || msg.from_user_id);
+            const pc = peerConnectionsRef.current.get(peerConnId);
+            if (pc && pc.remoteDescription) {
               try {
                 await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
               } catch {}
+            } else {
+              const queue = pendingIceRef.current.get(peerConnId) || [];
+              queue.push(msg.candidate);
+              pendingIceRef.current.set(peerConnId, queue);
             }
           }
         } catch (err) {
@@ -304,7 +474,7 @@ export const LivePage: React.FC = () => {
         setConnectionState((curr) => (curr === 'ended' ? 'ended' : 'reconnecting'));
       };
     },
-    [toast]
+    [toast, broadcastHostMediaState]
   );
 
   // Fallback polling for comments/status while watching or hosting
@@ -327,29 +497,14 @@ export const LivePage: React.FC = () => {
     return () => clearInterval(poll);
   }, [activeStream?.id, mode]);
 
-  /* ── FARMER: START LIVE BROADCAST ──────────────────────────── */
+  /* ── FARMER: START OR RESUME LIVE BROADCAST ────────────────── */
   const handleStartBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     setIsStartingStream(true);
 
     try {
-      // Request camera & microphone permissions only when broadcasting starts (Section 12)
-      let mediaStream: MediaStream | null = null;
-      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-        try {
-          mediaStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'environment' },
-            audio: true
-          });
-        } catch {
-          try {
-            mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-          } catch {
-            toast.warning('Camera/mic unavailable or denied. Starting broadcast in audio/chat showcase mode.');
-          }
-        }
-      }
+      const mediaStream = await acquireMediaStream();
 
       const created = await apiRequest<LiveStream>('/live/streams', {
         method: 'POST',
@@ -369,15 +524,9 @@ export const LivePage: React.FC = () => {
       setActiveStream(startedDetail);
       setStreamCreds(creds);
       setComments([]);
-      setIsMicOn(true);
-      setIsCamOn(Boolean(mediaStream));
+      setIsMicOn(Boolean(mediaStream && mediaStream.getAudioTracks().length > 0));
+      setIsCamOn(Boolean(mediaStream && mediaStream.getVideoTracks().length > 0));
       connectRoomSocket(created.id, creds);
-
-      setTimeout(() => {
-        if (localVideoRef.current && mediaStream) {
-          localVideoRef.current.srcObject = mediaStream;
-        }
-      }, 150);
 
       toast.success('You are LIVE on AGROCONNECT!', 'Broadcast Started');
       fetchFarmerContext();
@@ -388,11 +537,65 @@ export const LivePage: React.FC = () => {
     }
   };
 
+  const handleResumeStreamAsHost = async (stream: LiveStream) => {
+    cleanupConnections();
+    setMode('studio');
+    setIsStartingStream(true);
+    try {
+      const mediaStream = await acquireMediaStream();
+      const creds = await apiRequest<LiveTokenPayload>(`/live/streams/${stream.id}/start`, {
+        method: 'POST'
+      });
+      const detail = await apiRequest<LiveStream>(`/live/streams/${stream.id}`);
+      const initialComments = await apiRequest<LiveComment[]>(`/live/streams/${stream.id}/comments?limit=80`);
+
+      localMediaRef.current = mediaStream;
+      setActiveStream(detail);
+      setStreamCreds(creds);
+      setComments(Array.isArray(initialComments) ? initialComments : []);
+      setIsMicOn(Boolean(mediaStream && mediaStream.getAudioTracks().length > 0));
+      setIsCamOn(Boolean(mediaStream && mediaStream.getVideoTracks().length > 0));
+      connectRoomSocket(stream.id, creds);
+      toast.success(`Resumed live broadcast: ${detail.title}`);
+    } catch (err: any) {
+      toast.error(err.message || 'Could not resume broadcast');
+    } finally {
+      setIsStartingStream(false);
+    }
+  };
+
+  const handleEnableHostMedia = async () => {
+    const mediaStream = await acquireMediaStream();
+    if (!mediaStream) return;
+
+    if (localMediaRef.current) {
+      localMediaRef.current.getTracks().forEach((t) => t.stop());
+    }
+    localMediaRef.current = mediaStream;
+    const camEnabled = mediaStream.getVideoTracks().length > 0;
+    const micEnabled = mediaStream.getAudioTracks().length > 0;
+    setIsCamOn(camEnabled);
+    setIsMicOn(micEnabled);
+
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = mediaStream;
+      localVideoRef.current.play().catch(() => {});
+    }
+    broadcastHostMediaState(wsRef.current, mediaStream, camEnabled, micEnabled);
+
+    // Reconnect signaling so existing viewers receive fresh offer with tracks
+    if (activeStream && streamCreds) {
+      connectRoomSocket(activeStream.id, streamCreds);
+    }
+    toast.success('Camera and microphone activated for your broadcast!');
+  };
+
   const toggleMic = () => {
     if (!localMediaRef.current) return;
     const next = !isMicOn;
     localMediaRef.current.getAudioTracks().forEach((t) => (t.enabled = next));
     setIsMicOn(next);
+    broadcastHostMediaState(wsRef.current, localMediaRef.current, isCamOn, next);
   };
 
   const toggleCam = () => {
@@ -400,24 +603,28 @@ export const LivePage: React.FC = () => {
     const next = !isCamOn;
     localMediaRef.current.getVideoTracks().forEach((t) => (t.enabled = next));
     setIsCamOn(next);
+    broadcastHostMediaState(wsRef.current, localMediaRef.current, next, isMicOn);
   };
 
-  const handleEndStream = async () => {
-    if (!activeStream) return;
+  const handleEndStream = async (streamIdOverride?: number) => {
+    const targetId = streamIdOverride || activeStream?.id;
+    if (!targetId) return;
     try {
-      await apiRequest(`/live/streams/${activeStream.id}/end`, { method: 'POST' });
-      toast.success('Live broadcast ended and saved to your stream history.');
+      await apiRequest(`/live/streams/${targetId}/end`, { method: 'POST' });
+      toast.success('Live broadcast ended and saved to history.');
     } catch (err: any) {
       toast.error(err.message || 'Could not end stream cleanly');
     } finally {
-      cleanupConnections();
-      setActiveStream(null);
-      setStreamCreds(null);
-      setConnectionState('idle');
-      setTitle('');
-      setDescription('');
-      setSelectedProductIds([]);
-      setMode('discover');
+      if (!streamIdOverride || streamIdOverride === activeStream?.id) {
+        cleanupConnections();
+        setActiveStream(null);
+        setStreamCreds(null);
+        setConnectionState('idle');
+        setTitle('');
+        setDescription('');
+        setSelectedProductIds([]);
+        setMode('discover');
+      }
       fetchDiscovery();
       fetchFarmerContext();
     }
@@ -462,6 +669,34 @@ export const LivePage: React.FC = () => {
     setConnectionState('idle');
     setMode('discover');
     fetchDiscovery();
+  };
+
+  const handleEnableViewerSound = () => {
+    const videoEl = remoteVideoRef.current;
+    if (!videoEl) return;
+    videoEl.muted = false;
+    videoEl.volume = 1.0;
+    videoEl
+      .play()
+      .then(() => {
+        setIsViewerMuted(false);
+        setAutoplayBlocked(false);
+      })
+      .catch(() => {
+        toast.error('Please tap the video play button to start audio.');
+      });
+  };
+
+  const toggleViewerMute = () => {
+    const videoEl = remoteVideoRef.current;
+    if (!videoEl) return;
+    const nextMuted = !isViewerMuted;
+    videoEl.muted = nextMuted;
+    setIsViewerMuted(nextMuted);
+    if (!nextMuted) {
+      videoEl.play().catch(() => {});
+      setAutoplayBlocked(false);
+    }
   };
 
   /* ── ATTACH / DETACH PRODUCTS MID-STREAM ───────────────────── */
@@ -602,7 +837,27 @@ export const LivePage: React.FC = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4 relative z-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4 relative z-10 space-y-4">
+
+        {/* Secure Context Warning if accessed via http://192.168... */}
+        {isInsecureOrigin && (
+          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Camera & Microphone Disabled on Unsecured Address:</strong> Browsers only enable camera and voice audio over{' '}
+                <code className="bg-amber-100 px-1 rounded">https://</code> or{' '}
+                <code className="bg-amber-100 px-1 rounded">http://localhost:3000/live</code>.
+              </div>
+            </div>
+            <a
+              href="http://localhost:3000/live"
+              className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white font-bold px-3 py-1.5 rounded-xl text-center"
+            >
+              Switch to localhost
+            </a>
+          </div>
+        )}
 
         {/* ════════════════════════════════════════════════════════
             MODE 1: DISCOVERY FEED
@@ -661,53 +916,78 @@ export const LivePage: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {liveStreams.map((stream) => (
-                  <div
-                    key={stream.id}
-                    onClick={() => handleWatchStream(stream)}
-                    className="bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-xs hover:shadow-md hover:border-rose-400/60 transition-all cursor-pointer group flex flex-col justify-between"
-                  >
-                    <div className="relative h-44 bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 flex items-center justify-center overflow-hidden">
-                      <Video className="w-12 h-12 text-emerald-400/30 group-hover:scale-110 transition-transform" />
-                      <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                        <span className="bg-rose-600 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
-                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                          LIVE
-                        </span>
-                        <span className="bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-1 rounded-full flex items-center gap-1">
-                          <Users className="w-3 h-3 text-emerald-400" />
-                          {stream.viewer_count}
-                        </span>
-                      </div>
-                      <div className="absolute bottom-3 right-3 bg-white/95 text-slate-900 text-[11px] font-extrabold px-3 py-1 rounded-full flex items-center gap-1 shadow-sm">
-                        <Play className="w-3 h-3 fill-rose-600 text-rose-600" />
-                        Watch
-                      </div>
-                    </div>
-
-                    <div className="p-4 space-y-2">
-                      <h3 className="font-extrabold text-slate-900 text-sm line-clamp-1 group-hover:text-rose-600 transition-colors">
-                        {stream.title}
-                      </h3>
-                      <div className="text-xs text-slate-600 flex items-center gap-1.5">
-                        <Sprout className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span className="font-semibold truncate">{stream.farm_name}</span>
-                        <span className="text-slate-400">·</span>
-                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span className="truncate text-slate-500">{stream.farmer_location}</span>
-                      </div>
-                      {stream.attached_products.length > 0 && (
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                          <span className="text-emerald-700 font-bold flex items-center gap-1">
-                            <Tag className="w-3 h-3" />
-                            {stream.attached_products.length} {stream.attached_products.length === 1 ? 'Product' : 'Products'} Featured
+                {liveStreams.map((stream) => {
+                  const isOwnStream = Boolean(user && stream.farmer_user_id === user.id);
+                  return (
+                    <div
+                      key={stream.id}
+                      onClick={() => handleWatchStream(stream)}
+                      className="bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-xs hover:shadow-md hover:border-rose-400/60 transition-all cursor-pointer group flex flex-col justify-between"
+                    >
+                      <div className="relative h-44 bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 flex items-center justify-center overflow-hidden">
+                        <Video className="w-12 h-12 text-emerald-400/30 group-hover:scale-110 transition-transform" />
+                        <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                          <span className="bg-rose-600 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            LIVE
                           </span>
-                          <span className="text-slate-400 font-medium">{stream.comment_count} comments</span>
+                          <span className="bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-1 rounded-full flex items-center gap-1">
+                            <Users className="w-3 h-3 text-emerald-400" />
+                            {stream.viewer_count}
+                          </span>
                         </div>
-                      )}
+                        <div className="absolute bottom-3 right-3 bg-white/95 text-slate-900 text-[11px] font-extrabold px-3 py-1 rounded-full flex items-center gap-1 shadow-sm">
+                          <Play className="w-3 h-3 fill-rose-600 text-rose-600" />
+                          Watch Live
+                        </div>
+                      </div>
+
+                      <div className="p-4 space-y-2">
+                        <h3 className="font-extrabold text-slate-900 text-sm line-clamp-1 group-hover:text-rose-600 transition-colors">
+                          {stream.title}
+                        </h3>
+                        <div className="text-xs text-slate-600 flex items-center gap-1.5">
+                          <Sprout className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="font-semibold truncate">{stream.farm_name}</span>
+                          <span className="text-slate-400">·</span>
+                          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span className="truncate text-slate-500">{stream.farmer_location}</span>
+                        </div>
+
+                        {isOwnStream && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="pt-2 border-t border-slate-100 flex items-center gap-2"
+                          >
+                            <button
+                              onClick={() => handleResumeStreamAsHost(stream)}
+                              className="flex-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold py-1.5 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Video className="w-3 h-3" /> Resume Camera
+                            </button>
+                            <button
+                              onClick={() => handleEndStream(stream.id)}
+                              className="px-3 py-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 text-[11px] font-bold rounded-xl cursor-pointer"
+                            >
+                              End
+                            </button>
+                          </div>
+                        )}
+
+                        {stream.attached_products.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                            <span className="text-emerald-700 font-bold flex items-center gap-1">
+                              <Tag className="w-3 h-3" />
+                              {stream.attached_products.length}{' '}
+                              {stream.attached_products.length === 1 ? 'Product' : 'Products'} Featured
+                            </span>
+                            <span className="text-slate-400 font-medium">{stream.comment_count} comments</span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -824,7 +1104,6 @@ export const LivePage: React.FC = () => {
             ) : (
               /* ACTIVE HOST STUDIO CONSOLE */
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                {/* Video Preview & Controls */}
                 <div className="lg:col-span-2 space-y-3">
                   <div className="bg-slate-950 rounded-3xl overflow-hidden relative aspect-video shadow-lg border border-slate-800 flex items-center justify-center">
                     <video
@@ -835,9 +1114,24 @@ export const LivePage: React.FC = () => {
                       className="w-full h-full object-cover"
                     />
                     {!isCamOn && (
-                      <div className="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-slate-300 text-xs gap-2">
+                      <div className="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-slate-300 text-xs gap-3 p-4 text-center">
                         <VideoOff className="w-10 h-10 text-slate-500" />
-                        <span>Camera Preview Paused — Audio & Chat Active</span>
+                        <div>
+                          <div className="font-bold text-white text-sm">
+                            {isMicOn ? 'Voice Audio Active (Camera Off)' : 'Camera & Microphone Off'}
+                          </div>
+                          <p className="text-slate-400 mt-1 max-w-xs">
+                            Allow camera/microphone permissions so buyers can see and hear you live.
+                          </p>
+                        </div>
+                        {!localMediaRef.current && (
+                          <button
+                            onClick={handleEnableHostMedia}
+                            className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Video className="w-3.5 h-3.5" /> Enable Camera & Voice
+                          </button>
+                        )}
                       </div>
                     )}
                     <div className="absolute top-3 left-3 flex items-center gap-2">
@@ -849,26 +1143,31 @@ export const LivePage: React.FC = () => {
                         <Users className="w-3.5 h-3.5 text-emerald-400" />
                         {activeStream.viewer_count} viewers
                       </span>
+                      {isMicOn && (
+                        <span className="bg-emerald-600/90 text-white text-[10px] font-bold px-2 py-1 rounded-full flex items-center gap-1">
+                          <Mic className="w-3 h-3" /> Voice On
+                        </span>
+                      )}
                     </div>
 
                     {/* Studio Bottom Action Controls */}
                     <div className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={toggleMic}
+                          onClick={localMediaRef.current ? toggleMic : handleEnableHostMedia}
                           className={`p-2.5 rounded-full backdrop-blur-xs border transition-colors cursor-pointer ${
                             isMicOn ? 'bg-slate-900/80 text-white border-white/20' : 'bg-rose-600 text-white border-rose-500'
                           }`}
-                          title={isMicOn ? 'Mute Mic' : 'Unmute Mic'}
+                          title={isMicOn ? 'Mute Mic' : 'Turn On Mic'}
                         >
                           {isMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
                         </button>
                         <button
-                          onClick={toggleCam}
+                          onClick={localMediaRef.current ? toggleCam : handleEnableHostMedia}
                           className={`p-2.5 rounded-full backdrop-blur-xs border transition-colors cursor-pointer ${
                             isCamOn ? 'bg-slate-900/80 text-white border-white/20' : 'bg-rose-600 text-white border-rose-500'
                           }`}
-                          title={isCamOn ? 'Turn Camera Off' : 'Turn Camera On'}
+                          title={isCamOn ? 'Turn Camera Off' : 'Turn On Camera'}
                         >
                           {isCamOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
                         </button>
@@ -882,7 +1181,7 @@ export const LivePage: React.FC = () => {
                       </div>
 
                       <button
-                        onClick={handleEndStream}
+                        onClick={() => handleEndStream()}
                         className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer"
                       >
                         <PhoneOff className="w-3.5 h-3.5" />
@@ -978,7 +1277,6 @@ export const LivePage: React.FC = () => {
             ════════════════════════════════════════════════════════ */}
         {mode === 'watch' && activeStream && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Video Player + Attached Products Strip */}
             <div className="lg:col-span-2 space-y-4">
               <div className="bg-slate-950 rounded-3xl overflow-hidden relative aspect-video shadow-lg border border-slate-800 flex items-center justify-center">
                 <video
@@ -986,24 +1284,31 @@ export const LivePage: React.FC = () => {
                   autoPlay
                   playsInline
                   controls
+                  muted={isViewerMuted}
                   className="w-full h-full object-cover"
                 />
-                {connectionState !== 'connected' && (
+
+                {/* Overlay when WebSocket not connected OR host hasn't streamed media tracks yet */}
+                {(connectionState !== 'connected' || !hasRemoteMedia) && (
                   <div className="absolute inset-0 bg-slate-950/85 flex flex-col items-center justify-center text-center p-6 pointer-events-auto">
                     <Radio className="w-10 h-10 text-rose-500 mb-2 animate-pulse" />
                     <div className="text-white font-bold text-sm">
                       {connectionState === 'ended'
                         ? 'This Live Broadcast Has Ended'
                         : !user
-                        ? 'Sign in to watch & interact with live broadcast'
+                        ? 'Sign in to watch live video & voice audio'
                         : connectionState === 'reconnecting'
                         ? 'Connection interrupted — ready to reconnect'
-                        : 'Connecting to Farmer Live Feed...'}
+                        : !hostHasVideo && !hostHasAudio
+                        ? 'Waiting for Farmer Video & Voice Broadcast...'
+                        : 'Receiving Farmer Live Video & Voice...'}
                     </div>
-                    <p className="text-slate-400 text-xs mt-1 max-w-xs">
-                      You can inspect all featured farm produce below or ask questions in live chat.
+                    <p className="text-slate-400 text-xs mt-1 max-w-sm">
+                      {user && activeStream.farmer_user_id === user.id
+                        ? 'You are the owner of this stream. Tap "Broadcast Camera & Voice" to go live from this device.'
+                        : 'If the farmer paused their camera or went offline, you can still shop featured produce or chat below.'}
                     </p>
-                    <div className="flex gap-2 mt-4">
+                    <div className="flex gap-2 mt-4 flex-wrap justify-center">
                       {!user ? (
                         <Link
                           to="/login"
@@ -1011,14 +1316,26 @@ export const LivePage: React.FC = () => {
                         >
                           Sign In to Join
                         </Link>
-                      ) : connectionState !== 'ended' && streamCreds ? (
-                        <button
-                          onClick={() => connectRoomSocket(activeStream.id, streamCreds)}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1 cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" /> Retry Stream
-                        </button>
-                      ) : null}
+                      ) : (
+                        <>
+                          {activeStream.farmer_user_id === user.id && activeStream.status === 'LIVE' && (
+                            <button
+                              onClick={() => handleResumeStreamAsHost(activeStream)}
+                              className="bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1 cursor-pointer"
+                            >
+                              <Video className="w-3.5 h-3.5" /> Broadcast Camera & Voice
+                            </button>
+                          )}
+                          {connectionState !== 'ended' && streamCreds && (
+                            <button
+                              onClick={() => connectRoomSocket(activeStream.id, streamCreds)}
+                              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" /> Reconnect Feed
+                            </button>
+                          )}
+                        </>
+                      )}
                       <button
                         onClick={handleLeaveWatch}
                         className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer"
@@ -1029,8 +1346,30 @@ export const LivePage: React.FC = () => {
                   </div>
                 )}
 
+                {/* Voice-only indicator if host has audio without video */}
+                {connectionState === 'connected' && hasRemoteMedia && !hostHasVideo && hostHasAudio && (
+                  <div className="absolute inset-0 bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center text-white pointer-events-none p-4">
+                    <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-3 animate-pulse">
+                      <Volume2 className="w-8 h-8 text-emerald-400" />
+                    </div>
+                    <div className="font-extrabold text-sm">Farmer Voice Broadcast Active</div>
+                    <div className="text-xs text-emerald-200/80 mt-0.5">{activeStream.farm_name} is speaking live</div>
+                  </div>
+                )}
+
+                {/* Browser Autoplay Unmute Prompt */}
+                {hasRemoteMedia && (autoplayBlocked || isViewerMuted) && (
+                  <button
+                    onClick={handleEnableViewerSound}
+                    className="absolute bottom-14 left-1/2 -translate-x-1/2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs px-4 py-2 rounded-full shadow-lg flex items-center gap-2 animate-bounce cursor-pointer z-20"
+                  >
+                    <Volume2 className="w-4 h-4" />
+                    <span>Tap to Hear Farmer Voice</span>
+                  </button>
+                )}
+
                 {/* Top Overlay Bar */}
-                <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
+                <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none z-10">
                   <div className="flex items-center gap-2">
                     <span className="bg-rose-600 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
                       <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
@@ -1042,19 +1381,30 @@ export const LivePage: React.FC = () => {
                     </span>
                   </div>
 
-                  {user && (
-                    <button
-                      onClick={() =>
-                        setReportTarget({
-                          streamId: activeStream.id,
-                          preview: activeStream.title
-                        })
-                      }
-                      className="pointer-events-auto bg-slate-900/80 hover:bg-rose-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Flag className="w-3 h-3" /> Report
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 pointer-events-auto">
+                    {hasRemoteMedia && (
+                      <button
+                        onClick={toggleViewerMute}
+                        className="bg-slate-900/80 hover:bg-slate-800 text-white text-[11px] font-bold p-1.5 rounded-full cursor-pointer"
+                        title={isViewerMuted ? 'Unmute Voice' : 'Mute Voice'}
+                      >
+                        {isViewerMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+                      </button>
+                    )}
+                    {user && (
+                      <button
+                        onClick={() =>
+                          setReportTarget({
+                            streamId: activeStream.id,
+                            preview: activeStream.title
+                          })
+                        }
+                        className="bg-slate-900/80 hover:bg-rose-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Flag className="w-3 h-3" /> Report
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1235,12 +1585,20 @@ export const LivePage: React.FC = () => {
                     </div>
                   </div>
                   {s.status === 'LIVE' && (
-                    <button
-                      onClick={() => handleWatchStream(s)}
-                      className="text-xs font-bold bg-emerald-600 text-white px-3 py-1.5 rounded-xl cursor-pointer self-start sm:self-center"
-                    >
-                      Open Stream
-                    </button>
+                    <div className="flex items-center gap-2 self-start sm:self-center">
+                      <button
+                        onClick={() => handleResumeStreamAsHost(s)}
+                        className="text-xs font-bold bg-rose-600 text-white px-3 py-1.5 rounded-xl cursor-pointer"
+                      >
+                        Resume Camera
+                      </button>
+                      <button
+                        onClick={() => handleEndStream(s.id)}
+                        className="text-xs font-bold bg-slate-100 hover:bg-rose-50 text-slate-700 px-3 py-1.5 rounded-xl cursor-pointer"
+                      >
+                        End
+                      </button>
+                    </div>
                   )}
                 </div>
               ))
