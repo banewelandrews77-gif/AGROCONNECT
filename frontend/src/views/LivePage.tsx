@@ -109,7 +109,8 @@ export const LivePage: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
-  const commentsEndRef = useRef<HTMLDivElement>(null);
+  const commentsContainerRef = useRef<HTMLDivElement>(null);
+  const prevCommentCountRef = useRef<number>(0);
 
   const isFarmerOrAdmin = user?.role === 'farmer' || user?.role === 'admin';
 
@@ -239,8 +240,17 @@ export const LivePage: React.FC = () => {
   }, [user]);
 
   useEffect(() => {
-    commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [comments]);
+    if (comments.length > prevCommentCountRef.current && commentsContainerRef.current) {
+      commentsContainerRef.current.scrollTop = commentsContainerRef.current.scrollHeight;
+    }
+    prevCommentCountRef.current = comments.length;
+  }, [comments.length]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && (mode === 'studio' || mode === 'watch')) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [mode, activeStream?.id]);
 
   /* ── HELPER: CAPTURE CAMERA & MICROPHONE ───────────────────── */
   const refreshCameraList = useCallback(async () => {
@@ -1492,7 +1502,7 @@ export const LivePage: React.FC = () => {
                     <span className="text-[10px] font-bold text-emerald-600">{connectionState}</span>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 text-xs">
+                  <div ref={commentsContainerRef} className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-2.5 text-xs">
                     {comments.length === 0 ? (
                       <div className="text-center text-slate-400 py-10">Viewer questions will appear here in real time.</div>
                     ) : (
@@ -1503,7 +1513,6 @@ export const LivePage: React.FC = () => {
                         </div>
                       ))
                     )}
-                    <div ref={commentsEndRef} />
                   </div>
 
                   <form onSubmit={handleSendComment} className="p-3 border-t border-slate-100 flex gap-2">
@@ -1739,7 +1748,7 @@ export const LivePage: React.FC = () => {
                 <span className="text-[10px] font-semibold text-slate-400">Audience Mode</span>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 text-xs">
+              <div ref={commentsContainerRef} className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-2.5 text-xs">
                 {comments.length === 0 ? (
                   <div className="text-center text-slate-400 py-10">Ask the farmer about freshness, bulk pricing, or delivery!</div>
                 ) : (
@@ -1772,7 +1781,6 @@ export const LivePage: React.FC = () => {
                     </div>
                   ))
                 )}
-                <div ref={commentsEndRef} />
               </div>
 
               <form onSubmit={handleSendComment} className="p-3 border-t border-slate-100 flex gap-2">
