@@ -27,7 +27,8 @@ import {
   Tag,
   ShieldAlert,
   Play,
-  SwitchCamera
+  SwitchCamera,
+  MonitorUp
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -295,18 +296,38 @@ export const LivePage: React.FC = () => {
           await refreshCameraList();
           toast.warning('Microphone unavailable — camera preview active without audio.');
           return videoOnly;
-        } catch {
-          // 4. Fallback to voice-only audio broadcast if no webcam available
+        } catch (videoErr: any) {
+          // 4. Fallback to voice-only audio broadcast if camera is unavailable
+          let camCount = 0;
+          try {
+            const devs = await navigator.mediaDevices.enumerateDevices();
+            const cams = devs.filter((d) => d.kind === 'videoinput');
+            setCameraDevices(cams);
+            camCount = cams.length;
+          } catch {}
+
+          const vErrName = videoErr?.name || secondErr?.name || firstErr?.name || '';
+          let camReason = 'No physical webcam was detected by your browser.';
+          if (vErrName === 'NotAllowedError' || vErrName === 'PermissionDeniedError') {
+            camReason =
+              'Browser blocked Camera access (Microphone is allowed). Click the 🔒 / Camera icon in your browser address bar → Allow Camera.';
+          } else if (vErrName === 'NotReadableError' || vErrName === 'TrackStartError') {
+            camReason =
+              'Your webcam is currently busy in another app/tab (or disabled in Windows Privacy → Camera settings).';
+          } else if (camCount > 0) {
+            camReason = `Detected ${camCount} camera device(s), but the driver/OS failed to open it (${vErrName || 'hardware busy'}).`;
+          }
+
           try {
             const audioOnly = await navigator.mediaDevices.getUserMedia({
               video: false,
               audio: { echoCancellation: true, noiseSuppression: true }
             });
-            setMediaError('No camera detected on this device. Broadcasting voice audio & live chat only.');
-            toast.warning('No camera detected — broadcasting live voice audio & chat!', 'Voice Mode Active');
+            setMediaError(`${camReason} You can broadcast Voice + Live Chat, or tap "Share Screen / Video" to show produce.`);
+            toast.warning(`${camReason} Broadcasting live voice & chat!`, 'Voice Mode Active');
             return audioOnly;
           } catch (finalErr: any) {
-            const errName = finalErr?.name || secondErr?.name || firstErr?.name || '';
+            const errName = finalErr?.name || vErrName || '';
             let friendly =
               'Could not access camera/microphone. Please allow permissions in your browser and ensure no other app is using the camera.';
             if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
@@ -315,7 +336,7 @@ export const LivePage: React.FC = () => {
             } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
               friendly = 'No webcam or microphone hardware was found on this device.';
             } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
-              friendly = 'Your camera is currently being used by another browser tab or application. Close it and tap Retry.';
+              friendly = 'Your camera/mic is currently in use by another app or tab. Close it and tap Retry.';
             }
             setMediaError(friendly);
             toast.warning(friendly, 'Camera Notice');
@@ -359,6 +380,48 @@ export const LivePage: React.FC = () => {
     setFacingMode(nextFacing);
     setSelectedCameraId('');
     await handlePreviewCamera('', nextFacing);
+  };
+
+  const handleShareScreen = async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      toast.error('Screen sharing is not supported in this browser tab. Open http://localhost:3000/live in Chrome or Edge.');
+      return;
+    }
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const combined = new MediaStream();
+      displayStream.getVideoTracks().forEach((t) => combined.addTrack(t));
+
+      // Preserve active mic audio if present, or request mic
+      if (localMediaRef.current && localMediaRef.current.getAudioTracks().length > 0) {
+        localMediaRef.current.getAudioTracks().forEach((t) => combined.addTrack(t));
+      } else {
+        try {
+          const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          mic.getAudioTracks().forEach((t) => combined.addTrack(t));
+        } catch {}
+      }
+
+      localMediaRef.current = combined;
+      setLocalStream(combined);
+      setMediaError(null);
+      setIsCamOn(true);
+      setIsMicOn(combined.getAudioTracks().length > 0);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = combined;
+        localVideoRef.current.muted = true;
+        localVideoRef.current.play().catch(() => {});
+      }
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        broadcastHostMediaState(wsRef.current, combined, true, combined.getAudioTracks().length > 0);
+        if (activeStream && streamCreds) {
+          connectRoomSocket(activeStream.id, streamCreds);
+        }
+      }
+      toast.success('Sharing screen/video with live voice audio!');
+    } catch {
+      toast.info('Screen sharing cancelled.');
+    }
   };
 
   // Auto-open camera self-preview when entering Go-Live Studio setup
@@ -1130,19 +1193,30 @@ export const LivePage: React.FC = () => {
                     {(!localStream || !isCamOn) && (
                       <div className="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-center p-4 gap-2.5 text-xs text-slate-300">
                         <VideoOff className="w-8 h-8 text-slate-400" />
-                        <div className="max-w-xs leading-relaxed">
-                          <div className="font-bold text-white mb-0.5">Camera Self-Preview Off</div>
+                        <div className="max-w-sm leading-relaxed">
+                          <div className="font-bold text-white mb-0.5">
+                            {isMicOn && localStream ? 'Voice Mode Ready (No Camera)' : 'Camera Self-Preview Off'}
+                          </div>
                           <p className="text-[11px] text-slate-300">
                             {mediaError || 'Tap below to allow browser camera & microphone access so you can see yourself.'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handlePreviewCamera()}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Video className="w-3.5 h-3.5" /> Test Camera & Mic
-                        </button>
+                        <div className="flex items-center gap-2 flex-wrap justify-center">
+                          <button
+                            type="button"
+                            onClick={() => handlePreviewCamera()}
+                            className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Video className="w-3.5 h-3.5" /> Retry Camera
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleShareScreen}
+                            className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <MonitorUp className="w-3.5 h-3.5" /> Share Screen / Video
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -1288,18 +1362,26 @@ export const LivePage: React.FC = () => {
                         <VideoOff className="w-10 h-10 text-slate-500" />
                         <div>
                           <div className="font-bold text-white text-sm">
-                            {isMicOn && localStream ? 'Voice Audio Active (Camera Off)' : 'Camera & Microphone Off'}
+                            {isMicOn && localStream ? 'Voice Audio Active (Camera Unavailable)' : 'Camera & Microphone Off'}
                           </div>
                           <p className="text-slate-300 mt-1 max-w-sm leading-relaxed">
                             {mediaError || 'Allow camera and microphone permissions in your browser so buyers can see and hear you live.'}
                           </p>
                         </div>
-                        <button
-                          onClick={handleEnableHostMedia}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Video className="w-3.5 h-3.5" /> {localStream ? 'Retry Camera & Voice' : 'Enable Camera & Voice'}
-                        </button>
+                        <div className="flex items-center gap-2 flex-wrap justify-center">
+                          <button
+                            onClick={handleEnableHostMedia}
+                            className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Video className="w-3.5 h-3.5" /> {localStream ? 'Retry Camera & Voice' : 'Enable Camera & Voice'}
+                          </button>
+                          <button
+                            onClick={handleShareScreen}
+                            className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <MonitorUp className="w-3.5 h-3.5" /> Share Screen / Video
+                          </button>
+                        </div>
                       </div>
                     )}
                     <div className="absolute top-3 left-3 flex items-center gap-2">
