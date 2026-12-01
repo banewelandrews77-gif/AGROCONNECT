@@ -26,7 +26,8 @@ import {
   History,
   Tag,
   ShieldAlert,
-  Play
+  Play,
+  SwitchCamera
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -74,6 +75,11 @@ export const LivePage: React.FC = () => {
 
   // Media / WebRTC UI State
   const [isInsecureOrigin, setIsInsecureOrigin] = useState(false);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('');
   const [hostHasVideo, setHostHasVideo] = useState(false);
   const [hostHasAudio, setHostHasAudio] = useState(false);
   const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
@@ -133,6 +139,8 @@ export const LivePage: React.FC = () => {
       localMediaRef.current.getTracks().forEach((track) => track.stop());
       localMediaRef.current = null;
     }
+    setLocalStream(null);
+    setMediaError(null);
     if (remoteMediaRef.current) {
       remoteMediaRef.current.getTracks().forEach((track) => track.stop());
       remoteMediaRef.current = null;
@@ -149,15 +157,32 @@ export const LivePage: React.FC = () => {
     return () => cleanupConnections();
   }, [cleanupConnections]);
 
+  const attachLocalVideo = useCallback(
+    (el: HTMLVideoElement | null) => {
+      localVideoRef.current = el;
+      const stream = localStream || localMediaRef.current;
+      if (el && stream) {
+        if (el.srcObject !== stream) {
+          el.srcObject = stream;
+        }
+        el.muted = true;
+        el.play().catch(() => {});
+      }
+    },
+    [localStream]
+  );
+
   /* ── KEEP LOCAL VIDEO PREVIEW BOUND TO MEDIASTREAM ─────────── */
   useEffect(() => {
-    if (mode === 'studio' && localVideoRef.current && localMediaRef.current) {
-      if (localVideoRef.current.srcObject !== localMediaRef.current) {
-        localVideoRef.current.srcObject = localMediaRef.current;
+    const stream = localStream || localMediaRef.current;
+    if (mode === 'studio' && localVideoRef.current && stream) {
+      if (localVideoRef.current.srcObject !== stream) {
+        localVideoRef.current.srcObject = stream;
       }
+      localVideoRef.current.muted = true;
       localVideoRef.current.play().catch(() => {});
     }
-  }, [mode, activeStream?.id, isCamOn, isMicOn]);
+  }, [mode, activeStream?.id, localStream, isCamOn, isMicOn]);
 
   /* ── KEEP REMOTE VIDEO BOUND TO STREAM ─────────────────────── */
   useEffect(() => {
@@ -217,40 +242,131 @@ export const LivePage: React.FC = () => {
   }, [comments]);
 
   /* ── HELPER: CAPTURE CAMERA & MICROPHONE ───────────────────── */
-  const acquireMediaStream = async (): Promise<MediaStream | null> => {
+  const refreshCameraList = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      setCameraDevices(cams);
+      if (cams.length > 0 && !selectedCameraId) {
+        setSelectedCameraId(cams[0].deviceId);
+      }
+    } catch {}
+  }, [selectedCameraId]);
+
+  const acquireMediaStream = async (
+    deviceIdOverride?: string,
+    facingOverride?: 'user' | 'environment'
+  ): Promise<MediaStream | null> => {
+    setMediaError(null);
     if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      toast.error(
-        'Camera and microphone are blocked on non-HTTPS LAN URLs. Open http://localhost:3000/live or use HTTPS.',
-        'Secure Context Required'
-      );
+      const msg =
+        'Camera and microphone are blocked on non-HTTPS LAN addresses. Open http://localhost:3000/live in Chrome/Edge or use HTTPS.';
+      setMediaError(msg);
+      toast.error(msg, 'Secure Context Required');
       return null;
     }
 
-    // 1. Try video + audio
+    const useDevice = deviceIdOverride || selectedCameraId;
+    const useFacing = facingOverride || facingMode;
+
+    const videoConstraint: MediaTrackConstraints = useDevice
+      ? { deviceId: { exact: useDevice } }
+      : { facingMode: useFacing, width: { ideal: 1280 }, height: { ideal: 720 } };
+
+    // 1. Try preferred camera + mic
     try {
-      return await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: videoConstraint,
         audio: { echoCancellation: true, noiseSuppression: true }
       });
-    } catch {
+      await refreshCameraList();
+      return stream;
+    } catch (firstErr: any) {
+      // 2. Fallback to any generic camera + audio
       try {
-        return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      } catch {
-        // 2. Fallback to voice-only audio broadcast if no webcam available
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        await refreshCameraList();
+        return stream;
+      } catch (secondErr: any) {
+        // 3. Fallback to camera-only (in case mic is missing)
         try {
-          const audioOnly = await navigator.mediaDevices.getUserMedia({
-            video: false,
-            audio: { echoCancellation: true, noiseSuppression: true }
-          });
-          toast.warning('No camera detected — broadcasting live voice audio & chat!', 'Voice Mode Active');
-          return audioOnly;
+          const videoOnly = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          await refreshCameraList();
+          toast.warning('Microphone unavailable — camera preview active without audio.');
+          return videoOnly;
         } catch {
-          toast.warning('Camera and microphone permissions were denied or unavailable.');
-          return null;
+          // 4. Fallback to voice-only audio broadcast if no webcam available
+          try {
+            const audioOnly = await navigator.mediaDevices.getUserMedia({
+              video: false,
+              audio: { echoCancellation: true, noiseSuppression: true }
+            });
+            setMediaError('No camera detected on this device. Broadcasting voice audio & live chat only.');
+            toast.warning('No camera detected — broadcasting live voice audio & chat!', 'Voice Mode Active');
+            return audioOnly;
+          } catch (finalErr: any) {
+            const errName = finalErr?.name || secondErr?.name || firstErr?.name || '';
+            let friendly =
+              'Could not access camera/microphone. Please allow permissions in your browser and ensure no other app is using the camera.';
+            if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+              friendly =
+                'Camera & mic permission was blocked. Click the camera/lock icon in your browser address bar to Allow (or open http://localhost:3000/live directly in Chrome/Edge).';
+            } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+              friendly = 'No webcam or microphone hardware was found on this device.';
+            } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+              friendly = 'Your camera is currently being used by another browser tab or application. Close it and tap Retry.';
+            }
+            setMediaError(friendly);
+            toast.warning(friendly, 'Camera Notice');
+            return null;
+          }
         }
       }
     }
   };
+
+  const handlePreviewCamera = async (deviceIdOverride?: string, facingOverride?: 'user' | 'environment') => {
+    if (localMediaRef.current) {
+      localMediaRef.current.getTracks().forEach((t) => t.stop());
+      localMediaRef.current = null;
+      setLocalStream(null);
+    }
+    const stream = await acquireMediaStream(deviceIdOverride, facingOverride);
+    if (stream) {
+      localMediaRef.current = stream;
+      setLocalStream(stream);
+      const camEnabled = stream.getVideoTracks().length > 0;
+      const micEnabled = stream.getAudioTracks().length > 0;
+      setIsCamOn(camEnabled);
+      setIsMicOn(micEnabled);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        localVideoRef.current.muted = true;
+        localVideoRef.current.play().catch(() => {});
+      }
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        broadcastHostMediaState(wsRef.current, stream, camEnabled, micEnabled);
+        if (activeStream && streamCreds) {
+          connectRoomSocket(activeStream.id, streamCreds);
+        }
+      }
+    }
+  };
+
+  const handleFlipCamera = async () => {
+    const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+    setFacingMode(nextFacing);
+    setSelectedCameraId('');
+    await handlePreviewCamera('', nextFacing);
+  };
+
+  // Auto-open camera self-preview when entering Go-Live Studio setup
+  useEffect(() => {
+    if (mode === 'studio' && !activeStream && !localMediaRef.current && isFarmerOrAdmin) {
+      handlePreviewCamera();
+    }
+  }, [mode, activeStream?.id, isFarmerOrAdmin]);
 
   const broadcastHostMediaState = useCallback((ws: WebSocket | null, media: MediaStream | null, camOn: boolean, micOn: boolean) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -504,7 +620,10 @@ export const LivePage: React.FC = () => {
     setIsStartingStream(true);
 
     try {
-      const mediaStream = await acquireMediaStream();
+      let mediaStream = localMediaRef.current;
+      if (!mediaStream || !mediaStream.active) {
+        mediaStream = await acquireMediaStream();
+      }
 
       const created = await apiRequest<LiveStream>('/live/streams', {
         method: 'POST',
@@ -521,11 +640,12 @@ export const LivePage: React.FC = () => {
 
       const startedDetail = await apiRequest<LiveStream>(`/live/streams/${created.id}`);
       localMediaRef.current = mediaStream;
+      setLocalStream(mediaStream);
       setActiveStream(startedDetail);
       setStreamCreds(creds);
       setComments([]);
-      setIsMicOn(Boolean(mediaStream && mediaStream.getAudioTracks().length > 0));
-      setIsCamOn(Boolean(mediaStream && mediaStream.getVideoTracks().length > 0));
+      setIsMicOn(Boolean(mediaStream && mediaStream.getAudioTracks().some((t) => t.enabled)));
+      setIsCamOn(Boolean(mediaStream && mediaStream.getVideoTracks().some((t) => t.enabled)));
       connectRoomSocket(created.id, creds);
 
       toast.success('You are LIVE on AGROCONNECT!', 'Broadcast Started');
@@ -550,6 +670,7 @@ export const LivePage: React.FC = () => {
       const initialComments = await apiRequest<LiveComment[]>(`/live/streams/${stream.id}/comments?limit=80`);
 
       localMediaRef.current = mediaStream;
+      setLocalStream(mediaStream);
       setActiveStream(detail);
       setStreamCreds(creds);
       setComments(Array.isArray(initialComments) ? initialComments : []);
@@ -565,29 +686,7 @@ export const LivePage: React.FC = () => {
   };
 
   const handleEnableHostMedia = async () => {
-    const mediaStream = await acquireMediaStream();
-    if (!mediaStream) return;
-
-    if (localMediaRef.current) {
-      localMediaRef.current.getTracks().forEach((t) => t.stop());
-    }
-    localMediaRef.current = mediaStream;
-    const camEnabled = mediaStream.getVideoTracks().length > 0;
-    const micEnabled = mediaStream.getAudioTracks().length > 0;
-    setIsCamOn(camEnabled);
-    setIsMicOn(micEnabled);
-
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = mediaStream;
-      localVideoRef.current.play().catch(() => {});
-    }
-    broadcastHostMediaState(wsRef.current, mediaStream, camEnabled, micEnabled);
-
-    // Reconnect signaling so existing viewers receive fresh offer with tracks
-    if (activeStream && streamCreds) {
-      connectRoomSocket(activeStream.id, streamCreds);
-    }
-    toast.success('Camera and microphone activated for your broadcast!');
+    await handlePreviewCamera();
   };
 
   const toggleMic = () => {
@@ -1014,7 +1113,78 @@ export const LivePage: React.FC = () => {
                   </div>
                   <div>
                     <h2 className="font-extrabold text-slate-900 text-base">Start a Live Produce Showcase</h2>
-                    <p className="text-[11px] text-slate-500">Camera & microphone access will be requested when you go live</p>
+                    <p className="text-[11px] text-slate-500">Check your camera & voice preview before going live</p>
+                  </div>
+                </div>
+
+                {/* Live Pre-Broadcast Camera & Mic Self-Preview */}
+                <div className="space-y-2">
+                  <div className="bg-slate-950 rounded-2xl overflow-hidden relative aspect-video border border-slate-200 flex items-center justify-center">
+                    <video
+                      ref={attachLocalVideo}
+                      autoPlay
+                      muted
+                      playsInline
+                      className={`w-full h-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
+                    />
+                    {(!localStream || !isCamOn) && (
+                      <div className="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-center p-4 gap-2.5 text-xs text-slate-300">
+                        <VideoOff className="w-8 h-8 text-slate-400" />
+                        <div className="max-w-xs leading-relaxed">
+                          <div className="font-bold text-white mb-0.5">Camera Self-Preview Off</div>
+                          <p className="text-[11px] text-slate-300">
+                            {mediaError || 'Tap below to allow browser camera & microphone access so you can see yourself.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handlePreviewCamera()}
+                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Video className="w-3.5 h-3.5" /> Test Camera & Mic
+                        </button>
+                      </div>
+                    )}
+
+                    {localStream && isCamOn && (
+                      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                        <span className="bg-emerald-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <Video className="w-3 h-3" /> Camera Ready
+                        </span>
+                        {isMicOn && (
+                          <span className="bg-slate-900/80 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                            <Mic className="w-3 h-3" /> Mic On
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                      {cameraDevices.length > 1 && (
+                        <select
+                          value={selectedCameraId}
+                          onChange={(e) => {
+                            setSelectedCameraId(e.target.value);
+                            handlePreviewCamera(e.target.value);
+                          }}
+                          className="bg-slate-900/85 text-white text-[10px] font-semibold px-2 py-1 rounded-xl border border-white/20 max-w-[140px]"
+                        >
+                          {cameraDevices.map((d, idx) => (
+                            <option key={d.deviceId} value={d.deviceId}>
+                              {d.label || `Camera ${idx + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleFlipCamera}
+                        className="p-2 rounded-full bg-slate-900/80 text-white border border-white/20 hover:bg-slate-800 cursor-pointer"
+                        title="Flip Camera"
+                      >
+                        <SwitchCamera className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1107,31 +1277,29 @@ export const LivePage: React.FC = () => {
                 <div className="lg:col-span-2 space-y-3">
                   <div className="bg-slate-950 rounded-3xl overflow-hidden relative aspect-video shadow-lg border border-slate-800 flex items-center justify-center">
                     <video
-                      ref={localVideoRef}
+                      ref={attachLocalVideo}
                       autoPlay
                       muted
                       playsInline
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
                     />
-                    {!isCamOn && (
+                    {(!localStream || !isCamOn) && (
                       <div className="absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-slate-300 text-xs gap-3 p-4 text-center">
                         <VideoOff className="w-10 h-10 text-slate-500" />
                         <div>
                           <div className="font-bold text-white text-sm">
-                            {isMicOn ? 'Voice Audio Active (Camera Off)' : 'Camera & Microphone Off'}
+                            {isMicOn && localStream ? 'Voice Audio Active (Camera Off)' : 'Camera & Microphone Off'}
                           </div>
-                          <p className="text-slate-400 mt-1 max-w-xs">
-                            Allow camera/microphone permissions so buyers can see and hear you live.
+                          <p className="text-slate-300 mt-1 max-w-sm leading-relaxed">
+                            {mediaError || 'Allow camera and microphone permissions in your browser so buyers can see and hear you live.'}
                           </p>
                         </div>
-                        {!localMediaRef.current && (
-                          <button
-                            onClick={handleEnableHostMedia}
-                            className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Video className="w-3.5 h-3.5" /> Enable Camera & Voice
-                          </button>
-                        )}
+                        <button
+                          onClick={handleEnableHostMedia}
+                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Video className="w-3.5 h-3.5" /> {localStream ? 'Retry Camera & Voice' : 'Enable Camera & Voice'}
+                        </button>
                       </div>
                     )}
                     <div className="absolute top-3 left-3 flex items-center gap-2">
@@ -1170,6 +1338,13 @@ export const LivePage: React.FC = () => {
                           title={isCamOn ? 'Turn Camera Off' : 'Turn On Camera'}
                         >
                           {isCamOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+                        </button>
+                        <button
+                          onClick={handleFlipCamera}
+                          className="p-2.5 rounded-full backdrop-blur-xs border bg-slate-900/80 text-white border-white/20 hover:bg-slate-800 cursor-pointer"
+                          title="Switch / Flip Camera"
+                        >
+                          <SwitchCamera className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setShowAttachPicker(!showAttachPicker)}
