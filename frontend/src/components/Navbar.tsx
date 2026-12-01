@@ -12,7 +12,8 @@ import {
   LogIn,
   UserPlus,
   Layers,
-  Store
+  Store,
+  Radio
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -90,6 +91,18 @@ export const Navbar: React.FC = () => {
             Marketplace
           </Link>
 
+          <Link
+            to="/live"
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
+              isActive('/live')
+                ? 'bg-rose-50 text-rose-700 font-bold border border-rose-200/80 shadow-xs'
+                : 'hover:text-rose-600 hover:bg-rose-50/60'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+            Live
+          </Link>
+
           {user?.role === 'farmer' && (
             <Link
               to="/farmer"
@@ -162,6 +175,19 @@ export const Navbar: React.FC = () => {
 
         {/* Right Side Actions & Cart Trigger */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Mobile Quick Live Shortcut */}
+          <Link
+            to="/live"
+            className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition-colors ${
+              isActive('/live')
+                ? 'bg-rose-600 text-white border-rose-600'
+                : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5" />
+            <span>LIVE</span>
+          </Link>
+
           {/* Shopping Cart Button */}
           <button
             onClick={() => setIsCartOpen(true)}

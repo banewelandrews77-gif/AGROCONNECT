@@ -14,6 +14,7 @@ from app.models.product import Product
 from app.models.review import Review
 from app.models.order import OrderItem
 from app.models.cart import CartItem
+from app.models.live import LiveStreamProduct
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut, ProductApprovalUpdate
 from app.services.auth import get_current_user, get_optional_current_user, require_roles
 from app.services.audit import log_audit
@@ -222,6 +223,7 @@ def delete_product(
 
     product_name = product.name
     db.query(CartItem).filter(CartItem.product_id == id).delete()
+    db.query(LiveStreamProduct).filter(LiveStreamProduct.product_id == id).delete()
     db.delete(product)
     db.commit()
 

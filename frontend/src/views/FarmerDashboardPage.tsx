@@ -23,8 +23,10 @@ import {
   ChevronRight,
   ShieldCheck,
   Check,
-  Truck
+  Truck,
+  Radio
 } from 'lucide-react';
+import { Link } from '../components/NavigationAdapter';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest, uploadProductImage } from '../api';
@@ -276,7 +278,14 @@ export const FarmerDashboardPage: React.FC = () => {
             </div>
 
             {/* Quick action buttons */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Link
+                to="/live"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-bold px-3.5 py-2.5 rounded-2xl text-xs shadow-md transition-transform active:scale-95"
+              >
+                <Radio className="w-4 h-4" />
+                <span>Go Live</span>
+              </Link>
               <button
                 onClick={openCreateModal}
                 className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-4 py-2.5 rounded-2xl text-xs shadow-md shadow-emerald-900/30 transition-transform active:scale-95 cursor-pointer"

@@ -20,12 +20,17 @@ import {
   X,
   MapPin,
   AlertTriangle,
-  Check
+  Check,
+  Radio,
+  Flag,
+  PhoneOff,
+  EyeOff,
+  Ban
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
-import { User, AuditLog, Product } from '../types';
+import { User, AuditLog, Product, LiveStream, LiveReport } from '../types';
 import { GHANA_REGIONS_LIST } from '../utils/ghanaGeo';
 
 export const AdminPage: React.FC = () => {
@@ -35,10 +40,12 @@ export const AdminPage: React.FC = () => {
   const [aiMetrics, setAiMetrics] = useState<any>(null);
   const [usersList, setUsersList] = useState<User[]>([]);
   const [productsList, setProductsList] = useState<Product[]>([]);
+  const [liveStreams, setLiveStreams] = useState<LiveStream[]>([]);
+  const [liveReports, setLiveReports] = useState<LiveReport[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<'products' | 'users' | 'ai' | 'audit'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'users' | 'live' | 'ai' | 'audit'>('products');
   const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
   const [userSearch, setUserSearch] = useState<string>('');
   const [productApprovalFilter, setProductApprovalFilter] = useState<string>('all');
@@ -88,17 +95,21 @@ export const AdminPage: React.FC = () => {
     }
     setIsLoading(true);
     try {
-      const [m, ai, u, p, a] = await Promise.all([
+      const [m, ai, u, p, ls, lr, a] = await Promise.all([
         apiRequest<any>('/admin/metrics'),
         apiRequest<any>('/recommendations/metrics'),
         apiRequest<User[]>('/admin/users'),
         apiRequest<Product[]>('/admin/products'),
+        apiRequest<LiveStream[]>('/admin/live/streams'),
+        apiRequest<LiveReport[]>('/admin/live/reports'),
         apiRequest<AuditLog[]>('/admin/audit-logs?limit=40')
       ]);
       setMetrics(m);
       setAiMetrics(ai);
       setUsersList(Array.isArray(u) ? u : []);
       setProductsList(Array.isArray(p) ? p : []);
+      setLiveStreams(Array.isArray(ls) ? ls : []);
+      setLiveReports(Array.isArray(lr) ? lr : []);
       setAuditLogs(Array.isArray(a) ? a : []);
     } catch (err: any) {
       if (!err?.message?.includes('authenticated')) {
@@ -259,6 +270,51 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  /* ── LIVE MODERATION HANDLERS ─────────────────────────────── */
+  const handleEndLiveStream = async (streamId: number) => {
+    try {
+      await apiRequest(`/live/streams/${streamId}/end`, { method: 'POST' });
+      toast.success('Live broadcast terminated by moderator.');
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Could not terminate stream');
+    }
+  };
+
+  const handleToggleFarmerLiveSuspension = async (farmerId: number, suspend: boolean) => {
+    try {
+      await apiRequest(`/admin/farmers/${farmerId}/live-suspension?suspended=${suspend}`, { method: 'PUT' });
+      toast.success(suspend ? 'Farmer live streaming suspended.' : 'Farmer live streaming restored.');
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Could not update streaming status');
+    }
+  };
+
+  const handleResolveLiveReport = async (
+    reportId: number,
+    options: { status: 'RESOLVED' | 'DISMISSED'; hide_comment?: boolean; end_stream?: boolean; suspend_farmer?: boolean }
+  ) => {
+    try {
+      await apiRequest(`/admin/live/reports/${reportId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          status: options.status,
+          hide_comment: Boolean(options.hide_comment),
+          end_stream: Boolean(options.end_stream),
+          suspend_farmer: Boolean(options.suspend_farmer),
+          resolution_notes: `Moderated by Admin (${options.status})`
+        })
+      });
+      toast.success('Live report moderation applied.');
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Moderation failed');
+    }
+  };
+
+  const openReportsCount = liveReports.filter((r) => r.status === 'OPEN').length;
+  const activeLiveStreamsCount = liveStreams.filter((s) => s.status === 'LIVE').length;
   const pendingProductsCount = productsList.filter((p) => (p.approval_status || 'PENDING') === 'PENDING').length;
 
   const filteredProducts = productsList.filter((p) => {
@@ -426,6 +482,29 @@ export const AdminPage: React.FC = () => {
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${activeTab === 'users' ? 'bg-purple-700 text-white' : 'bg-slate-100 text-slate-600'}`}>
               {usersList.length}
             </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('live')}
+            className={`flex-1 min-w-[100px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              activeTab === 'live'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5 shrink-0" />
+            <span>Live Mod</span>
+            {(openReportsCount > 0 || activeLiveStreamsCount > 0) && (
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                activeTab === 'live'
+                  ? 'bg-purple-700 text-white'
+                  : openReportsCount > 0
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-emerald-600 text-white'
+              }`}>
+                {openReportsCount > 0 ? `${openReportsCount} rpt` : `${activeLiveStreamsCount} live`}
+              </span>
+            )}
           </button>
 
           <button
@@ -729,7 +808,155 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* ── TAB 3: AI RECOMMENDATIONS ENGINE DIAGNOSTICS ────────── */}
+        {/* ── TAB 3: AGROCONNECT LIVE MODERATION ───────────────────── */}
+        {activeTab === 'live' && (
+          <div className="space-y-6">
+            {/* Stream & Comment Reports */}
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Flag className="w-4 h-4 text-rose-600" />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900">Reported Streams & Comments ({liveReports.length})</h3>
+                    <p className="text-[11px] text-slate-500">Review viewer reports, hide offensive comments, end streams or suspend hosts</p>
+                  </div>
+                </div>
+                <span className="text-xs font-bold text-rose-600">{openReportsCount} Open</span>
+              </div>
+
+              {liveReports.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">No live stream reports submitted.</div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {liveReports.map((rep) => (
+                    <div key={rep.id} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                            rep.status === 'OPEN'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {rep.status}
+                          </span>
+                          <span className="font-bold text-slate-900">{rep.stream_title || `Stream #${rep.stream_id}`}</span>
+                          {rep.farm_name && <span className="text-slate-500">· {rep.farm_name}</span>}
+                        </div>
+                        <p className="text-slate-700 font-medium">Reason: {rep.reason}</p>
+                        {rep.comment_text && (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-slate-600 italic">
+                            Reported Comment: "{rep.comment_text}"
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-400">
+                          Reported by {rep.reporter_name || `User #${rep.reporter_id}`}
+                        </div>
+                      </div>
+
+                      {rep.status === 'OPEN' && (
+                        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                          {rep.comment_id && (
+                            <button
+                              onClick={() => handleResolveLiveReport(rep.id, { status: 'RESOLVED', hide_comment: true })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer"
+                            >
+                              <EyeOff className="w-3.5 h-3.5" /> Hide Comment
+                            </button>
+                          )}
+                          <button
+                            onClick={() =>
+                              handleResolveLiveReport(rep.id, {
+                                status: 'RESOLVED',
+                                hide_comment: Boolean(rep.comment_id),
+                                end_stream: true,
+                                suspend_farmer: true
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5" /> End & Suspend Host
+                          </button>
+                          <button
+                            onClick={() => handleResolveLiveReport(rep.id, { status: 'DISMISSED' })}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* All Live & Recent Streams */}
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">All Live Sessions ({liveStreams.length})</h3>
+                  <p className="text-[11px] text-slate-500">Monitor broadcasts and manage farmer live privileges</p>
+                </div>
+              </div>
+
+              {liveStreams.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">No live broadcasts recorded yet.</div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {liveStreams.map((ls) => (
+                    <div key={ls.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                            ls.status === 'LIVE'
+                              ? 'bg-rose-600 text-white'
+                              : ls.status === 'TERMINATED'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {ls.status}
+                          </span>
+                          <span className="font-bold text-slate-900">{ls.title}</span>
+                          {ls.farmer_is_suspended && (
+                            <span className="text-[10px] font-bold bg-rose-50 text-rose-700 px-2 py-0.5 rounded-full border border-rose-200">
+                              Host Suspended
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-1">
+                          {ls.farm_name} · {ls.viewer_count} viewers · {ls.attached_products.length} products
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {ls.status === 'LIVE' && (
+                          <button
+                            onClick={() => handleEndLiveStream(ls.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                          >
+                            <PhoneOff className="w-3.5 h-3.5" /> End Stream
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleToggleFarmerLiveSuspension(ls.farmer_id, !ls.farmer_is_suspended)}
+                          className={`px-3 py-1.5 rounded-xl font-bold border cursor-pointer ${
+                            ls.farmer_is_suspended
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {ls.farmer_is_suspended ? 'Restore Streaming' : 'Suspend Host'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ── TAB 4: AI RECOMMENDATIONS ENGINE DIAGNOSTICS ────────── */}
         {activeTab === 'ai' && aiMetrics && (
           <div className="bg-gradient-to-br from-slate-900 via-purple-950 to-slate-950 text-white rounded-3xl p-6 shadow-sm border border-purple-900/60 space-y-4">
             <div className="flex items-center justify-between">

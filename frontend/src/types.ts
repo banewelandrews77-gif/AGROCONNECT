@@ -188,3 +188,67 @@ export interface AuditLog {
   status: string;
   timestamp: string;
 }
+
+export interface LiveStream {
+  id: number;
+  farmer_id: number;
+  farmer_user_id: number;
+  farm_name: string;
+  farmer_location: string;
+  farmer_is_suspended?: boolean;
+  title: string;
+  description?: string;
+  channel_name: string;
+  provider: string;
+  status: 'CREATED' | 'LIVE' | 'ENDED' | 'TERMINATED';
+  thumbnail_url?: string;
+  scheduled_start_at?: string;
+  started_at?: string;
+  ended_at?: string;
+  replay_url?: string;
+  viewer_count: number;
+  comment_count: number;
+  created_at?: string;
+  attached_products: Product[];
+}
+
+export interface LiveTokenPayload {
+  stream_id: number;
+  channel_name: string;
+  provider: string;
+  role: 'host' | 'audience';
+  uid: number;
+  token: string;
+  expires_at: string;
+  can_publish: boolean;
+  agora_app_id?: string | null;
+}
+
+export interface LiveComment {
+  id: number;
+  stream_id: number;
+  user_id: number;
+  sender_name: string;
+  sender_role: string;
+  text: string;
+  moderation_status: string;
+  created_at: string;
+}
+
+export interface LiveReport {
+  id: number;
+  stream_id: number;
+  stream_title?: string;
+  farmer_id?: number;
+  farm_name?: string;
+  comment_id?: number;
+  comment_text?: string;
+  reporter_id: number;
+  reporter_name?: string;
+  reason: string;
+  status: 'OPEN' | 'REVIEWED' | 'RESOLVED' | 'DISMISSED';
+  moderator_id?: number;
+  resolution_notes?: string;
+  resolved_at?: string;
+  created_at?: string;
+}

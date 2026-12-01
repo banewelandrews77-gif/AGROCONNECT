@@ -11,6 +11,13 @@ from app.models.message import Conversation, Message
 from app.models.notification import Notification
 from app.models.audit import AuditLog
 from app.models.otp import OTPVerification
+from app.models.live import (
+    LiveStream,
+    LiveStreamProduct,
+    LiveStreamComment,
+    LiveStreamViewer,
+    LiveStreamReport,
+)
 
 __all__ = [
     "Base",
@@ -32,4 +39,9 @@ __all__ = [
     "Notification",
     "AuditLog",
     "OTPVerification",
+    "LiveStream",
+    "LiveStreamProduct",
+    "LiveStreamComment",
+    "LiveStreamViewer",
+    "LiveStreamReport",
 ]

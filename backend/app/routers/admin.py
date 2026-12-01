@@ -1,4 +1,5 @@
 from typing import List, Dict, Any, Optional
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -15,10 +16,20 @@ from app.models.review import Review
 from app.models.message import Conversation, Message
 from app.models.notification import Notification
 from app.models.audit import AuditLog
+from app.models.live import (
+    LiveStream,
+    LiveStreamProduct,
+    LiveStreamComment,
+    LiveStreamViewer,
+    LiveStreamReport,
+)
 from app.schemas.user import UserOut, AdminUserUpdate
 from app.schemas.product import ProductOut, ProductUpdate, ProductApprovalUpdate
+from app.schemas.live import LiveStreamOut, LiveReportOut, LiveModerationAction
 from app.schemas.audit import AuditLogOut
 from app.routers.products import format_product_out
+from app.routers.live import format_stream_out
+from app.services.live_manager import live_room_manager
 from app.services.auth import require_roles
 from app.services.audit import log_audit
 from app.services.crypto import encrypt_value
@@ -179,6 +190,10 @@ def delete_user(
     db.query(Notification).filter(Notification.user_id == id).delete()
     db.query(Review).filter(Review.buyer_id == id).delete()
     db.query(Message).filter(Message.sender_id == id).delete()
+    db.query(LiveStreamViewer).filter(LiveStreamViewer.user_id == id).delete()
+    db.query(LiveStreamReport).filter(LiveStreamReport.reporter_id == id).delete()
+    db.query(LiveStreamReport).filter(LiveStreamReport.moderator_id == id).update({"moderator_id": None})
+    db.query(LiveStreamComment).filter(LiveStreamComment.user_id == id).delete()
     db.query(AuditLog).filter(AuditLog.user_id == id).update({"user_id": None})
     db.query(Delivery).filter(Delivery.delivery_agent_id == id).update({"delivery_agent_id": None})
 
@@ -196,6 +211,9 @@ def delete_user(
 
     farmer = db.query(Farmer).filter(Farmer.user_id == id).first()
     if farmer:
+        farmer_streams = db.query(LiveStream).filter(LiveStream.farmer_id == farmer.id).all()
+        for ls in farmer_streams:
+            db.delete(ls)
         farmer_convs = db.query(Conversation).filter(Conversation.farmer_id == farmer.id).all()
         for conv in farmer_convs:
             db.delete(conv)
@@ -204,6 +222,7 @@ def delete_user(
         farmer_products = db.query(Product).filter(Product.farmer_id == farmer.id).all()
         for prod in farmer_products:
             db.query(CartItem).filter(CartItem.product_id == prod.id).delete()
+            db.query(LiveStreamProduct).filter(LiveStreamProduct.product_id == prod.id).delete()
             db.delete(prod)
         if farmer.payment_account:
             db.delete(farmer.payment_account)
@@ -314,6 +333,7 @@ def admin_delete_product(
 
     product_name = product.name
     db.query(CartItem).filter(CartItem.product_id == id).delete()
+    db.query(LiveStreamProduct).filter(LiveStreamProduct.product_id == id).delete()
     db.delete(product)
     db.commit()
 
@@ -389,3 +409,185 @@ def get_audit_logs(
             timestamp=log.timestamp
         ))
     return out
+
+
+# ── AGROCONNECT LIVE STREAMING MODERATION (PRD LS-FR-013) ──────────
+
+@router.get("/live/streams", response_model=List[LiveStreamOut])
+def admin_list_live_streams(
+    status_filter: Optional[str] = None,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    query = db.query(LiveStream)
+    if status_filter and status_filter.upper() != "ALL":
+        query = query.filter(LiveStream.status == status_filter.upper())
+    streams = query.order_by(LiveStream.created_at.desc()).all()
+    return [format_stream_out(s, db) for s in streams]
+
+
+@router.get("/live/reports", response_model=List[LiveReportOut])
+def admin_list_live_reports(
+    status_filter: Optional[str] = None,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    query = db.query(LiveStreamReport)
+    if status_filter and status_filter.upper() != "ALL":
+        query = query.filter(LiveStreamReport.status == status_filter.upper())
+    reports = query.order_by(LiveStreamReport.created_at.desc()).all()
+
+    return [
+        LiveReportOut(
+            id=r.id,
+            stream_id=r.stream_id,
+            stream_title=r.stream.title if r.stream else None,
+            farmer_id=r.stream.farmer_id if r.stream else None,
+            farm_name=r.stream.farmer.farm_name if r.stream and r.stream.farmer else None,
+            comment_id=r.comment_id,
+            comment_text=r.comment.text if r.comment else None,
+            reporter_id=r.reporter_id,
+            reporter_name=r.reporter.full_name if r.reporter else None,
+            reason=r.reason,
+            status=r.status,
+            moderator_id=r.moderator_id,
+            resolution_notes=r.resolution_notes,
+            resolved_at=r.resolved_at,
+            created_at=r.created_at
+        )
+        for r in reports
+    ]
+
+
+@router.put("/live/reports/{report_id}", response_model=LiveReportOut)
+async def admin_resolve_live_report(
+    report_id: int,
+    action_in: LiveModerationAction,
+    request: Request,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    if action_in.status not in ("REVIEWED", "RESOLVED", "DISMISSED"):
+        raise HTTPException(status_code=400, detail="Invalid report resolution status")
+
+    report = db.query(LiveStreamReport).filter(LiveStreamReport.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Live report not found")
+
+    now = datetime.now(timezone.utc)
+    report.status = action_in.status
+    report.moderator_id = current_user.id
+    report.resolution_notes = action_in.resolution_notes
+    report.resolved_at = now
+
+    if action_in.hide_comment and report.comment:
+        report.comment.moderation_status = "HIDDEN"
+        await live_room_manager.broadcast_room(report.stream_id, {
+            "type": "comment_hidden",
+            "comment_id": report.comment.id,
+        })
+
+    if action_in.end_stream and report.stream and report.stream.status in ("CREATED", "LIVE"):
+        report.stream.status = "TERMINATED"
+        report.stream.ended_at = now
+        await live_room_manager.broadcast_room(report.stream_id, {
+            "type": "stream_ended",
+            "status": "TERMINATED",
+            "stream_id": report.stream_id,
+        })
+
+    if action_in.suspend_farmer and report.stream and report.stream.farmer:
+        report.stream.farmer.is_live_suspended = True
+
+    db.commit()
+    db.refresh(report)
+
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        action="LIVE_REPORT_MODERATED",
+        user_id=current_user.id,
+        resource=f"live_report/{report_id}",
+        details=(
+            f"Status={action_in.status}, hide_comment={action_in.hide_comment}, "
+            f"end_stream={action_in.end_stream}, suspend_farmer={action_in.suspend_farmer}"
+        ),
+        ip_address=client_ip,
+    )
+
+    return LiveReportOut(
+        id=report.id,
+        stream_id=report.stream_id,
+        stream_title=report.stream.title if report.stream else None,
+        farmer_id=report.stream.farmer_id if report.stream else None,
+        farm_name=report.stream.farmer.farm_name if report.stream and report.stream.farmer else None,
+        comment_id=report.comment_id,
+        comment_text=report.comment.text if report.comment else None,
+        reporter_id=report.reporter_id,
+        reporter_name=report.reporter.full_name if report.reporter else None,
+        reason=report.reason,
+        status=report.status,
+        moderator_id=report.moderator_id,
+        resolution_notes=report.resolution_notes,
+        resolved_at=report.resolved_at,
+        created_at=report.created_at
+    )
+
+
+@router.put("/live/comments/{comment_id}/hide")
+async def admin_toggle_live_comment_visibility(
+    comment_id: int,
+    hide: bool = True,
+    request: Request = None,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    comment = db.query(LiveStreamComment).filter(LiveStreamComment.id == comment_id).first()
+    if not comment:
+        raise HTTPException(status_code=404, detail="Comment not found")
+
+    comment.moderation_status = "HIDDEN" if hide else "VISIBLE"
+    db.commit()
+
+    await live_room_manager.broadcast_room(comment.stream_id, {
+        "type": "comment_hidden" if hide else "comment_restored",
+        "comment_id": comment.id,
+    })
+
+    client_ip = request.client.host if request and request.client else "unknown"
+    log_audit(
+        db,
+        action="LIVE_COMMENT_MODERATED",
+        user_id=current_user.id,
+        resource=f"live_comment/{comment_id}",
+        details=f"Set comment moderation_status={comment.moderation_status}",
+        ip_address=client_ip,
+    )
+    return {"id": comment.id, "moderation_status": comment.moderation_status}
+
+
+@router.put("/farmers/{farmer_id}/live-suspension")
+def admin_toggle_farmer_live_suspension(
+    farmer_id: int,
+    suspended: bool,
+    request: Request,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    farmer = db.query(Farmer).filter(Farmer.id == farmer_id).first()
+    if not farmer:
+        raise HTTPException(status_code=404, detail="Farmer not found")
+
+    farmer.is_live_suspended = suspended
+    db.commit()
+
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        action="FARMER_LIVE_SUSPENSION_CHANGED",
+        user_id=current_user.id,
+        resource=f"farmer/{farmer_id}",
+        details=f"Set is_live_suspended={suspended} for {farmer.farm_name}",
+        ip_address=client_ip,
+    )
+    return {"farmer_id": farmer.id, "is_live_suspended": farmer.is_live_suspended}

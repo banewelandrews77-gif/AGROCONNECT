@@ -23,7 +23,8 @@ import {
   PhoneCall,
   CheckCircle2,
   Heart,
-  Sprout
+  Sprout,
+  Radio
 } from 'lucide-react';
 import { Product } from '../types';
 import { apiRequest } from '../api';
@@ -140,23 +141,34 @@ export const MarketplacePage: React.FC = () => {
               </span>
             </div>
 
-            {user?.role === 'farmer' ? (
+            <div className="flex items-center gap-2">
               <Link
-                to="/farmer"
-                className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-3 py-1 rounded-full text-xs transition-transform active:scale-95 shadow-xs"
+                to="/live"
+                className="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-bold px-2.5 py-1 rounded-full text-[11px] shadow-xs transition-transform active:scale-95"
               >
-                <PackagePlus className="w-3.5 h-3.5" />
-                <span>Add Produce</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                <Radio className="w-3 h-3" />
+                <span>Live</span>
               </Link>
-            ) : (
-              <Link
-                to="/register"
-                className="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-emerald-100 font-semibold px-2.5 py-1 rounded-full text-[11px] border border-white/20 backdrop-blur-xs transition-colors"
-              >
-                <span>Sell Harvest</span>
-                <ArrowRight className="w-3 h-3 text-emerald-300" />
-              </Link>
-            )}
+
+              {user?.role === 'farmer' ? (
+                <Link
+                  to="/farmer"
+                  className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-3 py-1 rounded-full text-xs transition-transform active:scale-95 shadow-xs"
+                >
+                  <PackagePlus className="w-3.5 h-3.5" />
+                  <span>Add Produce</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/register"
+                  className="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-emerald-100 font-semibold px-2.5 py-1 rounded-full text-[11px] border border-white/20 backdrop-blur-xs transition-colors"
+                >
+                  <span>Sell Harvest</span>
+                  <ArrowRight className="w-3 h-3 text-emerald-300" />
+                </Link>
+              )}
+            </div>
           </div>
 
           {/* App Title & Slogan */}

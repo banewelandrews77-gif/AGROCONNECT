@@ -1,0 +1,139 @@
+import base64
+import hashlib
+import hmac
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Dict, Any, Optional, Tuple
+from fastapi import WebSocket
+
+from app.config import settings
+
+
+def issue_stream_token(
+    stream_id: int,
+    channel_name: str,
+    uid: int,
+    role: str,
+    ttl_seconds: int = 7200
+) -> Tuple[str, datetime]:
+    """
+    Generates a short-lived HMAC-SHA256 signed streaming credential token.
+    Secrets never leave the server (PRD LS-FR-003 & Section 12).
+    """
+    if role not in ("host", "audience"):
+        raise ValueError("Invalid stream role")
+
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+    payload = {
+        "sid": stream_id,
+        "ch": channel_name,
+        "uid": uid,
+        "role": role,
+        "can_publish": role == "host",
+        "exp": int(expires_at.timestamp()),
+    }
+    raw_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(raw_bytes).decode("utf-8").rstrip("=")
+    sig = hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        payload_b64.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+    return f"{payload_b64}.{sig}", expires_at
+
+
+def verify_stream_token(token: str, expected_stream_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """
+    Verifies a server-issued short-lived streaming token.
+    Returns decoded payload or None if invalid or expired.
+    """
+    try:
+        parts = token.split(".")
+        if len(parts) != 2:
+            return None
+        payload_b64, sig = parts
+        expected_sig = hmac.new(
+            settings.SECRET_KEY.encode("utf-8"),
+            payload_b64.encode("utf-8"),
+            hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("utf-8")).decode("utf-8"))
+
+        if int(payload.get("exp", 0)) < int(datetime.now(timezone.utc).timestamp()):
+            return None
+        if expected_stream_id is not None and int(payload.get("sid", -1)) != int(expected_stream_id):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def get_public_provider_config() -> Tuple[str, Optional[str]]:
+    agora_app_id = os.getenv("AGORA_APP_ID") or None
+    provider = "agora" if agora_app_id else "webrtc_signaling"
+    return provider, agora_app_id
+
+
+class LiveRoomManager:
+    """
+    Manages WebSocket connections per live stream room for:
+    - Real-time comments & moderation events
+    - Concurrent viewer counts
+    - Peer-to-peer WebRTC broadcast signaling (host -> audience)
+    """
+    def __init__(self):
+        # stream_id -> dict[user_id, dict[role, list[WebSocket]]]
+        self.rooms: Dict[int, Dict[int, Dict[str, Any]]] = {}
+
+    async def connect(self, stream_id: int, user_id: int, role: str, websocket: WebSocket):
+        await websocket.accept()
+        room = self.rooms.setdefault(stream_id, {})
+        room[user_id] = {"role": role, "ws": websocket}
+
+    def disconnect(self, stream_id: int, user_id: int, websocket: Optional[WebSocket] = None):
+        room = self.rooms.get(stream_id)
+        if not room:
+            return
+        entry = room.get(user_id)
+        if entry and (websocket is None or entry.get("ws") == websocket):
+            room.pop(user_id, None)
+        if not room:
+            self.rooms.pop(stream_id, None)
+
+    def get_viewer_count(self, stream_id: int) -> int:
+        room = self.rooms.get(stream_id, {})
+        return sum(1 for info in room.values() if info.get("role") == "audience")
+
+    def get_host_ws(self, stream_id: int) -> Optional[WebSocket]:
+        room = self.rooms.get(stream_id, {})
+        for info in room.values():
+            if info.get("role") == "host":
+                return info.get("ws")
+        return None
+
+    async def send_to_user(self, stream_id: int, target_user_id: int, message: dict):
+        room = self.rooms.get(stream_id, {})
+        entry = room.get(target_user_id)
+        if entry and entry.get("ws"):
+            try:
+                await entry["ws"].send_json(message)
+            except Exception:
+                pass
+
+    async def broadcast_room(self, stream_id: int, message: dict):
+        room = self.rooms.get(stream_id, {})
+        for uid, entry in list(room.items()):
+            ws = entry.get("ws")
+            if ws:
+                try:
+                    await ws.send_json(message)
+                except Exception:
+                    pass
+
+
+live_room_manager = LiveRoomManager()

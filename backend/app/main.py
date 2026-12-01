@@ -17,7 +17,8 @@ from app.routers import (
     reviews,
     messages,
     recommendations,
-    admin
+    admin,
+    live
 )
 
 # Auto-create database tables
@@ -32,6 +33,11 @@ if os.environ.get("TESTING") != "true":
             if "approval_status" not in cols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE products ADD COLUMN approval_status VARCHAR(50) DEFAULT 'PENDING' NOT NULL"))
+        if "farmers" in inspector.get_table_names():
+            fcols = [c["name"] for c in inspector.get_columns("farmers")]
+            if "is_live_suspended" not in fcols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE farmers ADD COLUMN is_live_suspended BOOLEAN DEFAULT 0 NOT NULL"))
     except Exception as e:
         print(f"Schema migration check warning: {e}")
 
@@ -98,6 +104,7 @@ app.include_router(reviews.router, prefix=settings.API_V1_STR)
 app.include_router(messages.router, prefix=settings.API_V1_STR)
 app.include_router(recommendations.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
+app.include_router(live.router, prefix=settings.API_V1_STR)
 
 @app.get("/")
 def root():

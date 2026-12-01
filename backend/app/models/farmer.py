@@ -13,6 +13,7 @@ class Farmer(Base):
     location = Column(String(255), nullable=False)
     business_description = Column(Text, nullable=True)
     profile_image = Column(String(255), nullable=True)
+    is_live_suspended = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 

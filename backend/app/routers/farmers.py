@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.user import User
 from app.models.farmer import Farmer, FarmerPaymentAccount
 from app.models.payment import PaymentSplit
+from app.models.live import LiveStream
 from app.schemas.farmer import (
     FarmerOut,
     FarmerUpdate,
@@ -13,6 +14,8 @@ from app.schemas.farmer import (
     FarmerPaymentAccountOut
 )
 from app.schemas.payment import FarmerSettlementOut
+from app.schemas.live import LiveStreamOut
+from app.routers.live import format_stream_out
 from app.services.auth import get_current_user, require_roles
 from app.services.paystack import paystack_service
 from app.services.crypto import encrypt_value, decrypt_value
@@ -151,3 +154,23 @@ def get_farmer_settlements(
             "created_at": split.created_at
         })
     return results
+
+@router.get("/me/live/streams", response_model=List[LiveStreamOut])
+def get_my_live_streams(
+    current_user: User = Depends(require_roles(["farmer", "admin"])),
+    db: Session = Depends(get_db)
+):
+    """
+    LS-FR-014: Retrieve the signed-in farmer's live streaming session history and basic metrics.
+    """
+    farmer = db.query(Farmer).filter(Farmer.user_id == current_user.id).first()
+    if not farmer:
+        return []
+
+    streams = (
+        db.query(LiveStream)
+        .filter(LiveStream.farmer_id == farmer.id)
+        .order_by(LiveStream.created_at.desc())
+        .all()
+    )
+    return [format_stream_out(s, db) for s in streams]
