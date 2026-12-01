@@ -21,7 +21,10 @@ class AIRecommendationService:
         1. If user has purchase or cart history: Content-based cosine similarity on product text (category, description, location)
         2. If user is new / cold start: Popularity & freshly listed products.
         """
-        all_products = db.query(Product).filter(Product.availability_status == "available").all()
+        all_products = db.query(Product).filter(
+            Product.availability_status == "available",
+            Product.approval_status == "APPROVED"
+        ).all()
         if not all_products:
             return []
 
@@ -92,7 +95,10 @@ class AIRecommendationService:
         Returns model metrics (Coverage, Precision@K simulation) for academic PRD requirements.
         """
         total_products = db.query(Product).count()
-        available_products = db.query(Product).filter(Product.availability_status == "available").count()
+        available_products = db.query(Product).filter(
+            Product.availability_status == "available",
+            Product.approval_status == "APPROVED"
+        ).count()
         coverage = (available_products / total_products * 100) if total_products > 0 else 100.0
 
         return {

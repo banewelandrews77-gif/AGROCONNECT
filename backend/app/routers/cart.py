@@ -20,6 +20,8 @@ def get_cart(current_user: User = Depends(get_current_user), db: Session = Depen
 
     for item in items:
         p = item.product
+        if not p:
+            continue
         subtotal_pesewas = int(p.price_pesewas * item.quantity)
         total_pesewas += subtotal_pesewas
         
@@ -55,6 +57,9 @@ def add_to_cart(
     product = db.query(Product).filter(Product.id == item_in.product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
+
+    if getattr(product, "approval_status", "APPROVED") != "APPROVED":
+        raise HTTPException(status_code=400, detail="Product is awaiting admin approval and is not yet live")
 
     # FR-CART-03: Validate product availability
     if product.availability_status != "available" or product.quantity <= 0:

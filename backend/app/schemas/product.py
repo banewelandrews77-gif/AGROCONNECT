@@ -12,6 +12,7 @@ class ProductBase(BaseModel):
     location: str
     images: Optional[str] = None
     availability_status: str = "available"
+    approval_status: str = "PENDING"
 
 class ProductCreate(ProductBase):
     pass
@@ -26,6 +27,11 @@ class ProductUpdate(BaseModel):
     location: Optional[str] = None
     images: Optional[str] = None
     availability_status: Optional[str] = None
+    approval_status: Optional[str] = None
+
+class ProductApprovalUpdate(BaseModel):
+    approval_status: str = Field(..., description="APPROVED, REJECTED, or PENDING")
+    notes: Optional[str] = None
 
 class ProductOut(ProductBase):
     id: int

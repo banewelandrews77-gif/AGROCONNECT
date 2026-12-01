@@ -51,6 +51,7 @@ export interface Product {
   location: string;
   images?: string;
   availability_status: string;
+  approval_status?: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
   farmer_name?: string;
   farmer_phone?: string;
   average_rating?: number;

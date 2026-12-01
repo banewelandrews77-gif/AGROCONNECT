@@ -8,6 +8,16 @@ class UserUpdate(BaseModel):
     phone_number: Optional[str] = None
     location: Optional[str] = None
 
+class AdminUserUpdate(BaseModel):
+    full_name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    phone_number: Optional[str] = None
+    role: Optional[str] = None
+    location: Optional[str] = None
+    national_id: Optional[str] = None
+    is_active: Optional[bool] = None
+    is_verified: Optional[bool] = None
+
 class UserOut(BaseModel):
     id: int
     email: EmailStr

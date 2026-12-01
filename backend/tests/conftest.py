@@ -104,7 +104,8 @@ def test_users(db_session):
         unit="bunch",
         quantity=50.0,
         location="Takoradi",
-        availability_status="available"
+        availability_status="available",
+        approval_status="APPROVED"
     )
     db_session.add(prod)
     db_session.commit()

@@ -41,8 +41,9 @@ export const FarmerDashboardPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'products' | 'orders' | 'payouts'>('products');
   const [isLoading, setIsLoading] = useState(true);
 
-  // Add Product Form State
+  // Add / Edit Product Form State
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Vegetables');
   const [description, setDescription] = useState('');
@@ -71,8 +72,8 @@ export const FarmerDashboardPage: React.FC = () => {
       setFarmer(f);
 
       // 2. Get farmer products
-      const p = await apiRequest<Product[]>(`/products?farmer_id=${f.id}&availability=all`);
-      setProducts(p);
+      const p = await apiRequest<Product[]>(`/products?farmer_id=${f.id}&availability=all&approval_status=all`);
+      setProducts(Array.isArray(p) ? p : []);
 
       // 3. Get farmer orders
       const o = await apiRequest<Order[]>('/orders');
@@ -122,25 +123,81 @@ export const FarmerDashboardPage: React.FC = () => {
     setImagePreview('');
   };
 
+  const openCreateModal = () => {
+    setEditingProductId(null);
+    setName('');
+    setCategory('Vegetables');
+    setDescription('');
+    setPriceGhs('');
+    setUnit('crate');
+    setQuantity('');
+    setImage('');
+    setImagePreview('');
+    setShowAddModal(true);
+  };
+
+  const openEditProductModal = (prod: Product) => {
+    setEditingProductId(prod.id);
+    setName(prod.name);
+    setCategory(prod.category);
+    setDescription(prod.description || '');
+    setPriceGhs((prod.price_pesewas / 100).toFixed(2));
+    setUnit(prod.unit);
+    setQuantity(String(prod.quantity));
+    setLocation(prod.location);
+    const firstImg = prod.images?.split(',')[0] || '';
+    setImage(firstImg);
+    setImagePreview(firstImg);
+    setShowAddModal(true);
+  };
+
+  const handleDeleteProduct = async (prod: Product) => {
+    try {
+      await apiRequest(`/products/${prod.id}`, { method: 'DELETE' });
+      toast.success(`Deleted "${prod.name}".`);
+      fetchData();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete product');
+    }
+  };
+
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      await apiRequest('/products', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          category,
-          description,
-          price_pesewas: Math.round(parseFloat(priceGhs) * 100),
-          unit,
-          quantity: parseFloat(quantity),
-          location: location.toLowerCase().includes(farmRegion.toLowerCase()) ? location : `${location}, ${farmRegion} Region`,
-          images: image || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
-          availability_status: 'available'
-        })
-      });
+      const payload = {
+        name,
+        category,
+        description,
+        price_pesewas: Math.round(parseFloat(priceGhs) * 100),
+        unit,
+        quantity: parseFloat(quantity),
+        location: location.toLowerCase().includes(farmRegion.toLowerCase()) ? location : `${location}, ${farmRegion} Region`,
+        images: image || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
+        availability_status: parseFloat(quantity) > 0 ? 'available' : 'out_of_stock'
+      };
+
+      if (editingProductId) {
+        await apiRequest(`/products/${editingProductId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload)
+        });
+        toast.success(`Produce "${name}" updated!`, 'Listing Updated');
+      } else {
+        await apiRequest('/products', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        toast.success(
+          user?.role === 'admin'
+            ? `Produce "${name}" published live!`
+            : `Produce "${name}" submitted! Waiting for Admin approval before going live.`,
+          'Approval Pending'
+        );
+      }
+
       setShowAddModal(false);
+      setEditingProductId(null);
       // Reset form
       setName('');
       setDescription('');
@@ -148,10 +205,9 @@ export const FarmerDashboardPage: React.FC = () => {
       setQuantity('');
       setImage('');
       setImagePreview('');
-      toast.success(`Produce "${name}" published successfully!`, 'Marketplace Listing');
       fetchData();
     } catch (err: any) {
-      toast.error(err.message || 'Failed to create product');
+      toast.error(err.message || 'Failed to save product');
     } finally {
       setIsSubmitting(false);
     }
@@ -222,7 +278,7 @@ export const FarmerDashboardPage: React.FC = () => {
             {/* Quick action buttons */}
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setShowAddModal(true)}
+                onClick={openCreateModal}
                 className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-white font-bold px-4 py-2.5 rounded-2xl text-xs shadow-md shadow-emerald-900/30 transition-transform active:scale-95 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -359,7 +415,7 @@ export const FarmerDashboardPage: React.FC = () => {
                   Start selling by publishing your first crop harvest directly to buyers across Ghana.
                 </p>
                 <button
-                  onClick={() => setShowAddModal(true)}
+                  onClick={openCreateModal}
                   className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition-transform active:scale-95 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
@@ -371,39 +427,71 @@ export const FarmerDashboardPage: React.FC = () => {
                 {products.map((p) => {
                   const img = p.images?.split(',')[0] || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
                   const isAvailable = p.availability_status === 'available' && p.quantity > 0;
+                  const approvalStatus = p.approval_status || 'PENDING';
+                  const approvalBadge =
+                    approvalStatus === 'APPROVED'
+                      ? { text: 'Live', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+                      : approvalStatus === 'REJECTED'
+                      ? { text: 'Rejected', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+                      : { text: 'Pending Admin Approval', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+
                   return (
                     <div
                       key={p.id}
-                      className="bg-white rounded-2xl border border-slate-200/80 p-3 sm:p-4 shadow-xs flex gap-3 items-center hover:border-emerald-500/40 transition-colors"
+                      className="bg-white rounded-2xl border border-slate-200/80 p-3 sm:p-4 shadow-xs flex flex-col justify-between gap-3 hover:border-emerald-500/40 transition-colors"
                     >
-                      <img
-                        src={img}
-                        alt={p.name}
-                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 bg-slate-100"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">
-                            {p.category}
-                          </span>
-                          <span
-                            className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full ${
-                              isAvailable
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}
-                          >
-                            {isAvailable ? 'In Stock' : 'Out of Stock'}
-                          </span>
+                      <div className="flex gap-3 items-center">
+                        <img
+                          src={img}
+                          alt={p.name}
+                          className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 bg-slate-100"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1 flex-wrap">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">
+                              {p.category}
+                            </span>
+                            <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full border ${approvalBadge.cls}`}>
+                              {approvalBadge.text}
+                            </span>
+                          </div>
+                          <h4 className="font-bold text-slate-900 text-sm truncate mt-0.5">{p.name}</h4>
+                          <div className="text-emerald-700 font-extrabold text-xs mt-1">
+                            GH₵ {p.price_ghs.toFixed(2)}{' '}
+                            <span className="text-slate-400 font-normal">/{p.unit}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                            <span>
+                              Stock: <span className="font-semibold text-slate-800">{p.quantity} {p.unit}s</span>
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
+                                isAvailable
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {isAvailable ? 'In Stock' : 'Out of Stock'}
+                            </span>
+                          </div>
                         </div>
-                        <h4 className="font-bold text-slate-900 text-sm truncate mt-0.5">{p.name}</h4>
-                        <div className="text-emerald-700 font-extrabold text-xs mt-1">
-                          GH₵ {p.price_ghs.toFixed(2)}{' '}
-                          <span className="text-slate-400 font-normal">/{p.unit}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Stock: <span className="font-semibold text-slate-800">{p.quantity} {p.unit}s</span>
-                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => openEditProductModal(p)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          onClick={() => handleDeleteProduct(p)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -535,9 +623,11 @@ export const FarmerDashboardPage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
-                  <Plus className="w-4 h-4" />
+                  {editingProductId ? <Edit2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                 </div>
-                <h3 className="font-extrabold text-slate-900 text-base">List Fresh Farm Produce</h3>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  {editingProductId ? 'Edit Farm Produce' : 'List Fresh Farm Produce'}
+                </h3>
               </div>
               <button
                 onClick={() => setShowAddModal(false)}
@@ -702,7 +792,11 @@ export const FarmerDashboardPage: React.FC = () => {
                   disabled={isSubmitting || isUploadingImage}
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-2xl shadow-md transition-transform active:scale-98 disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isSubmitting ? 'Publishing to Marketplace...' : 'Publish Produce Listing'}
+                  {isSubmitting
+                    ? 'Saving Produce...'
+                    : editingProductId
+                    ? 'Save Produce Changes'
+                    : 'Submit Produce for Approval'}
                 </button>
               </div>
             </form>

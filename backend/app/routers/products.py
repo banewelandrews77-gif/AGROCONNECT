@@ -12,8 +12,10 @@ from app.models.user import User
 from app.models.farmer import Farmer
 from app.models.product import Product
 from app.models.review import Review
-from app.schemas.product import ProductCreate, ProductUpdate, ProductOut
-from app.services.auth import get_current_user, require_roles
+from app.models.order import OrderItem
+from app.models.cart import CartItem
+from app.schemas.product import ProductCreate, ProductUpdate, ProductOut, ProductApprovalUpdate
+from app.services.auth import get_current_user, get_optional_current_user, require_roles
 from app.services.audit import log_audit
 
 router = APIRouter(prefix="/products", tags=["Products"])
@@ -35,6 +37,7 @@ def format_product_out(p: Product, db: Session) -> ProductOut:
         location=p.location,
         images=p.images,
         availability_status=p.availability_status,
+        approval_status=getattr(p, 'approval_status', 'PENDING') or 'PENDING',
         created_at=p.created_at,
         updated_at=p.updated_at,
         farmer_name=p.farmer.farm_name if p.farmer else None,
@@ -52,6 +55,8 @@ def list_products(
     max_price: Optional[float] = None,
     farmer_id: Optional[int] = None,
     availability: Optional[str] = "available",
+    approval_status: Optional[str] = None,
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(Product)
@@ -61,6 +66,25 @@ def list_products(
 
     if farmer_id:
         query = query.filter(Product.farmer_id == farmer_id)
+        is_owner_or_admin = False
+        if current_user:
+            if current_user.role == "admin":
+                is_owner_or_admin = True
+            else:
+                owner_farmer = db.query(Farmer).filter(Farmer.user_id == current_user.id).first()
+                if owner_farmer and owner_farmer.id == farmer_id:
+                    is_owner_or_admin = True
+        if is_owner_or_admin:
+            if approval_status and approval_status != "all":
+                query = query.filter(Product.approval_status == approval_status)
+        else:
+            query = query.filter(Product.approval_status == "APPROVED")
+    elif current_user and current_user.role == "admin":
+        if approval_status and approval_status != "all":
+            query = query.filter(Product.approval_status == approval_status)
+    else:
+        # Public marketplace default: only show APPROVED products
+        query = query.filter(Product.approval_status == "APPROVED")
 
     if category:
         query = query.filter(Product.category.ilike(f"%{category}%"))
@@ -87,10 +111,21 @@ def list_products(
     return [format_product_out(p, db) for p in products]
 
 @router.get("/{id}", response_model=ProductOut)
-def get_product(id: int, db: Session = Depends(get_db)):
+def get_product(
+    id: int,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    db: Session = Depends(get_db)
+):
     product = db.query(Product).filter(Product.id == id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
+    if getattr(product, "approval_status", "APPROVED") != "APPROVED":
+        is_allowed = current_user and (
+            current_user.role == "admin"
+            or (product.farmer and product.farmer.user_id == current_user.id)
+        )
+        if not is_allowed:
+            raise HTTPException(status_code=404, detail="Product not found")
     return format_product_out(product, db)
 
 @router.post("", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
@@ -102,7 +137,18 @@ def create_product(
 ):
     farmer = db.query(Farmer).filter(Farmer.user_id == current_user.id).first()
     if not farmer:
-        raise HTTPException(status_code=400, detail="Farmer profile required before creating products")
+        if current_user.role == "admin":
+            farmer = Farmer(
+                user_id=current_user.id,
+                farm_name="AGROCONNECT Verified Store",
+                location=prod_in.location or "Takoradi, Western Region"
+            )
+            db.add(farmer)
+            db.flush()
+        else:
+            raise HTTPException(status_code=400, detail="Farmer profile required before creating products")
+
+    initial_approval = "APPROVED" if current_user.role == "admin" else "PENDING"
 
     product = Product(
         farmer_id=farmer.id,
@@ -114,14 +160,15 @@ def create_product(
         quantity=prod_in.quantity,
         location=prod_in.location or farmer.location,
         images=prod_in.images,
-        availability_status=prod_in.availability_status
+        availability_status=prod_in.availability_status,
+        approval_status=initial_approval
     )
     db.add(product)
     db.commit()
     db.refresh(product)
 
     client_ip = request.client.host if request.client else "unknown"
-    log_audit(db, action="PRODUCT_CREATED", user_id=current_user.id, resource=f"product/{product.id}", details=f"Product created: {product.name}", ip_address=client_ip)
+    log_audit(db, action="PRODUCT_CREATED", user_id=current_user.id, resource=f"product/{product.id}", details=f"Product created ({initial_approval}): {product.name}", ip_address=client_ip)
 
     return format_product_out(product, db)
 
@@ -140,7 +187,15 @@ def update_product(
     if current_user.role != "admin" and product.farmer.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="You do not have permission to modify this product")
 
-    for key, val in prod_in.model_dump(exclude_unset=True).items():
+    update_data = prod_in.model_dump(exclude_unset=True)
+    if current_user.role != "admin":
+        update_data.pop("approval_status", None)
+        if product.approval_status == "REJECTED":
+            product.approval_status = "PENDING"
+    elif "approval_status" in update_data and update_data["approval_status"] not in ["PENDING", "APPROVED", "REJECTED"]:
+        raise HTTPException(status_code=400, detail="Invalid approval_status. Must be PENDING, APPROVED, or REJECTED.")
+
+    for key, val in update_data.items():
         setattr(product, key, val)
 
     db.commit()
@@ -166,6 +221,7 @@ def delete_product(
         raise HTTPException(status_code=403, detail="You do not have permission to delete this product")
 
     product_name = product.name
+    db.query(CartItem).filter(CartItem.product_id == id).delete()
     db.delete(product)
     db.commit()
 

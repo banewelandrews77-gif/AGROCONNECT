@@ -17,6 +17,7 @@ class Product(Base):
     location = Column(String(255), nullable=False)
     images = Column(Text, nullable=True)  # Comma-separated URLs or JSON
     availability_status = Column(String(50), default="available", nullable=False)  # available, out_of_stock, inactive
+    approval_status = Column(String(50), default="PENDING", nullable=False)  # PENDING, APPROVED, REJECTED
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 

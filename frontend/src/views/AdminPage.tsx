@@ -8,23 +8,25 @@ import {
   ShoppingBag,
   CreditCard,
   BrainCircuit,
-  Lock,
   Search,
   CheckCircle2,
   XCircle,
   FileText,
-  UserCheck,
-  Truck,
-  Sprout,
-  Filter,
   RefreshCw,
   Clock,
-  Sparkles
+  Package,
+  Edit2,
+  Trash2,
+  X,
+  MapPin,
+  AlertTriangle,
+  Check
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
-import { User, AuditLog } from '../types';
+import { User, AuditLog, Product } from '../types';
+import { GHANA_REGIONS_LIST } from '../utils/ghanaGeo';
 
 export const AdminPage: React.FC = () => {
   const { user } = useAuth();
@@ -32,12 +34,52 @@ export const AdminPage: React.FC = () => {
   const [metrics, setMetrics] = useState<any>(null);
   const [aiMetrics, setAiMetrics] = useState<any>(null);
   const [usersList, setUsersList] = useState<User[]>([]);
+  const [productsList, setProductsList] = useState<Product[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<'users' | 'ai' | 'audit'>('users');
+  const [activeTab, setActiveTab] = useState<'products' | 'users' | 'ai' | 'audit'>('products');
   const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
   const [userSearch, setUserSearch] = useState<string>('');
+  const [productApprovalFilter, setProductApprovalFilter] = useState<string>('all');
+  const [productSearch, setProductSearch] = useState<string>('');
+
+  // Edit Product Modal State
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [prodForm, setProdForm] = useState({
+    name: '',
+    category: 'Vegetables',
+    description: '',
+    priceGhs: '',
+    unit: 'crate',
+    quantity: '',
+    location: '',
+    availability_status: 'available',
+    approval_status: 'PENDING'
+  });
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+
+  // Edit User Modal State
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [userForm, setUserForm] = useState({
+    full_name: '',
+    email: '',
+    phone_number: '',
+    role: 'buyer',
+    location: '',
+    national_id: '',
+    is_active: true,
+    is_verified: false
+  });
+  const [isSavingUser, setIsSavingUser] = useState(false);
+
+  // Delete Confirmation Modal State
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: 'product' | 'user';
+    id: number;
+    label: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchAdminData = async () => {
     if (!user || user.role !== 'admin') {
@@ -46,16 +88,18 @@ export const AdminPage: React.FC = () => {
     }
     setIsLoading(true);
     try {
-      const [m, ai, u, a] = await Promise.all([
+      const [m, ai, u, p, a] = await Promise.all([
         apiRequest<any>('/admin/metrics'),
         apiRequest<any>('/recommendations/metrics'),
         apiRequest<User[]>('/admin/users'),
+        apiRequest<Product[]>('/admin/products'),
         apiRequest<AuditLog[]>('/admin/audit-logs?limit=40')
       ]);
       setMetrics(m);
       setAiMetrics(ai);
-      setUsersList(u);
-      setAuditLogs(a);
+      setUsersList(Array.isArray(u) ? u : []);
+      setProductsList(Array.isArray(p) ? p : []);
+      setAuditLogs(Array.isArray(a) ? a : []);
     } catch (err: any) {
       if (!err?.message?.includes('authenticated')) {
         console.error('Error fetching admin data:', err);
@@ -73,6 +117,71 @@ export const AdminPage: React.FC = () => {
     }
   }, [user]);
 
+  /* ── PRODUCT APPROVAL & CRUD HANDLERS ──────────────────────── */
+  const handleProductApproval = async (productId: number, statusValue: 'APPROVED' | 'REJECTED' | 'PENDING') => {
+    try {
+      await apiRequest(`/admin/products/${productId}/approval`, {
+        method: 'PUT',
+        body: JSON.stringify({ approval_status: statusValue })
+      });
+      toast.success(
+        statusValue === 'APPROVED'
+          ? 'Produce approved and is now live on the marketplace!'
+          : statusValue === 'REJECTED'
+          ? 'Produce listing rejected and hidden from marketplace.'
+          : 'Produce moved to pending review.'
+      );
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Approval update failed');
+    }
+  };
+
+  const openEditProduct = (prod: Product) => {
+    setEditingProduct(prod);
+    setProdForm({
+      name: prod.name,
+      category: prod.category,
+      description: prod.description || '',
+      priceGhs: (prod.price_pesewas / 100).toFixed(2),
+      unit: prod.unit,
+      quantity: String(prod.quantity),
+      location: prod.location,
+      availability_status: prod.availability_status,
+      approval_status: prod.approval_status || 'PENDING'
+    });
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    setIsSavingProduct(true);
+    try {
+      await apiRequest(`/admin/products/${editingProduct.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: prodForm.name,
+          category: prodForm.category,
+          description: prodForm.description,
+          price_pesewas: Math.round(parseFloat(prodForm.priceGhs) * 100),
+          unit: prodForm.unit,
+          quantity: parseFloat(prodForm.quantity),
+          location: prodForm.location,
+          availability_status: prodForm.availability_status,
+          approval_status: prodForm.approval_status
+        })
+      });
+      toast.success(`Updated "${prodForm.name}" successfully.`);
+      setEditingProduct(null);
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update product');
+    } finally {
+      setIsSavingProduct(false);
+    }
+  };
+
+  /* ── USER CRUD HANDLERS ────────────────────────────────────── */
   const handleToggleUserStatus = async (userId: number, currentActive: boolean) => {
     try {
       await apiRequest(`/admin/users/${userId}/status?is_active=${!currentActive}`, {
@@ -96,6 +205,72 @@ export const AdminPage: React.FC = () => {
       toast.error(err.message || 'Role change failed');
     }
   };
+
+  const openEditUser = (target: User) => {
+    setEditingUser(target);
+    setUserForm({
+      full_name: target.full_name,
+      email: target.email,
+      phone_number: target.phone_number || '',
+      role: target.role === 'delivery_agent' ? 'transporter' : target.role,
+      location: target.location || '',
+      national_id: target.national_id || '',
+      is_active: target.is_active,
+      is_verified: Boolean(target.is_verified)
+    });
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setIsSavingUser(true);
+    try {
+      await apiRequest(`/admin/users/${editingUser.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(userForm)
+      });
+      toast.success(`Updated user "${userForm.full_name}" successfully.`);
+      setEditingUser(null);
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update user');
+    } finally {
+      setIsSavingUser(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    setIsDeleting(true);
+    try {
+      if (confirmDelete.type === 'product') {
+        await apiRequest(`/admin/products/${confirmDelete.id}`, { method: 'DELETE' });
+        toast.success(`Deleted product "${confirmDelete.label}".`);
+      } else {
+        await apiRequest(`/admin/users/${confirmDelete.id}`, { method: 'DELETE' });
+        toast.success(`Removed user "${confirmDelete.label}".`);
+      }
+      setConfirmDelete(null);
+      fetchAdminData();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const pendingProductsCount = productsList.filter((p) => (p.approval_status || 'PENDING') === 'PENDING').length;
+
+  const filteredProducts = productsList.filter((p) => {
+    const status = p.approval_status || 'PENDING';
+    const statusMatch = productApprovalFilter === 'all' || status === productApprovalFilter;
+    const searchMatch =
+      !productSearch ||
+      p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+      (p.farmer_name || '').toLowerCase().includes(productSearch.toLowerCase()) ||
+      p.location.toLowerCase().includes(productSearch.toLowerCase());
+    return statusMatch && searchMatch;
+  });
 
   const filteredUsers = usersList.filter((u) => {
     const roleMatch =
@@ -134,7 +309,7 @@ export const AdminPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-300/80 mt-0.5">
-                  Platform governance, Paystack split revenue, AI diagnostics & user access controls
+                  Item approvals, produce & user governance, escrow splits & diagnostics
                 </p>
               </div>
             </div>
@@ -144,7 +319,7 @@ export const AdminPage: React.FC = () => {
               className="inline-flex items-center justify-center gap-1.5 bg-white/10 hover:bg-white/20 text-purple-200 px-3.5 py-2 rounded-2xl text-xs border border-white/20 transition-colors cursor-pointer self-start sm:self-auto"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Refresh Metrics</span>
+              <span>Refresh Console</span>
             </button>
           </div>
         </div>
@@ -155,6 +330,22 @@ export const AdminPage: React.FC = () => {
         {/* ── KPI METRICS CARDS (Mobile 2x2 grid) ─────────────────── */}
         {metrics && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+            <div
+              onClick={() => { setActiveTab('products'); setProductApprovalFilter('PENDING'); }}
+              className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-amber-400 transition-colors"
+            >
+              <div className="flex items-center justify-between text-slate-400 text-xs">
+                <span className="font-semibold text-slate-500 text-[11px]">Pending Approvals</span>
+                <Clock className="w-3.5 h-3.5 text-amber-600" />
+              </div>
+              <div className="text-lg sm:text-2xl font-extrabold text-amber-600 mt-1">
+                {metrics.pending_approvals ?? pendingProductsCount}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                {metrics.approved_products ?? 0} live of {metrics.total_products} total
+              </div>
+            </div>
+
             <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
               <div className="flex items-center justify-between text-slate-400 text-xs">
                 <span className="font-semibold text-slate-500 text-[11px]">Gross Volume</span>
@@ -163,21 +354,15 @@ export const AdminPage: React.FC = () => {
               <div className="text-lg sm:text-2xl font-extrabold text-emerald-700 mt-1">
                 GH₵ {metrics.total_gross_volume_ghs.toFixed(2)}
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Paystack Escrow transactions</div>
+              <div className="text-[10px] text-purple-600/90 font-medium mt-0.5">
+                5% Fee: GH₵ {metrics.total_platform_commission_ghs.toFixed(2)}
+              </div>
             </div>
 
-            <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
-              <div className="flex items-center justify-between text-slate-400 text-xs">
-                <span className="font-semibold text-slate-500 text-[11px]">Commission (5%)</span>
-                <TrendingUp className="w-3.5 h-3.5 text-purple-600" />
-              </div>
-              <div className="text-lg sm:text-2xl font-extrabold text-purple-700 mt-1">
-                GH₵ {metrics.total_platform_commission_ghs.toFixed(2)}
-              </div>
-              <div className="text-[10px] text-purple-600/80 font-medium mt-0.5">Retained platform revenues</div>
-            </div>
-
-            <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div
+              onClick={() => setActiveTab('users')}
+              className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-blue-400 transition-colors"
+            >
               <div className="flex items-center justify-between text-slate-400 text-xs">
                 <span className="font-semibold text-slate-500 text-[11px]">Total Users</span>
                 <Users className="w-3.5 h-3.5 text-blue-600" />
@@ -193,7 +378,7 @@ export const AdminPage: React.FC = () => {
             <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
               <div className="flex items-center justify-between text-slate-400 text-xs">
                 <span className="font-semibold text-slate-500 text-[11px]">Fulfillment</span>
-                <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
+                <ShoppingBag className="w-3.5 h-3.5 text-purple-600" />
               </div>
               <div className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-1">
                 {metrics.completed_orders} / {metrics.total_orders}
@@ -206,16 +391,37 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ── APP SEGMENTED CONTROL TABS ──────────────────────────── */}
-        <div className="bg-white p-1 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-1 max-w-md mx-auto">
+        <div className="bg-white p-1 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-1 max-w-2xl mx-auto overflow-x-auto scrollbar-none">
+          <button
+            onClick={() => setActiveTab('products')}
+            className={`flex-1 min-w-[100px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              activeTab === 'products'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5 shrink-0" />
+            <span>Approvals</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+              activeTab === 'products'
+                ? 'bg-purple-700 text-white'
+                : pendingProductsCount > 0
+                ? 'bg-amber-500 text-white'
+                : 'bg-slate-100 text-slate-600'
+            }`}>
+              {pendingProductsCount > 0 ? `${pendingProductsCount} new` : productsList.length}
+            </span>
+          </button>
+
           <button
             onClick={() => setActiveTab('users')}
-            className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-w-[90px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'users'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
+            <Users className="w-3.5 h-3.5 shrink-0" />
             <span>Users</span>
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${activeTab === 'users' ? 'bg-purple-700 text-white' : 'bg-slate-100 text-slate-600'}`}>
               {usersList.length}
@@ -224,30 +430,179 @@ export const AdminPage: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('ai')}
-            className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-w-[85px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'ai'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <BrainCircuit className="w-3.5 h-3.5" />
-            <span>AI Diagnostics</span>
+            <BrainCircuit className="w-3.5 h-3.5 shrink-0" />
+            <span>AI Engine</span>
           </button>
 
           <button
             onClick={() => setActiveTab('audit')}
-            className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-w-[95px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'audit'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5 shrink-0" />
             <span>Audit Trail</span>
           </button>
         </div>
 
-        {/* ── TAB 1: USER DIRECTORY & ROLE MANAGEMENT ─────────────── */}
+        {/* ── TAB 1: PRODUCE APPROVALS & MODERATION ───────────────── */}
+        {activeTab === 'products' && (
+          <div className="space-y-4">
+            <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-2 justify-between items-center">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search produce, farm or location..."
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-purple-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 w-full sm:w-auto scrollbar-none">
+                {[
+                  { key: 'all', label: 'All Items' },
+                  { key: 'PENDING', label: `Pending (${pendingProductsCount})` },
+                  { key: 'APPROVED', label: 'Approved / Live' },
+                  { key: 'REJECTED', label: 'Rejected' }
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    onClick={() => setProductApprovalFilter(tab.key)}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                      productApprovalFilter === tab.key
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div className="space-y-3">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="bg-white rounded-2xl p-4 border border-slate-200 animate-pulse h-24" />
+                ))}
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="bg-white rounded-3xl p-10 text-center border border-slate-200/80 shadow-xs max-w-md mx-auto">
+                <Package className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                <h3 className="font-extrabold text-slate-800 text-sm">No Produce Items Found</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {productApprovalFilter === 'PENDING'
+                    ? 'All farmer submissions have been reviewed.'
+                    : 'No produce listings match the current filter.'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredProducts.map((prod) => {
+                  const status = prod.approval_status || 'PENDING';
+                  const img =
+                    prod.images?.split(',')[0] ||
+                    'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
+                  const statusBadge =
+                    status === 'APPROVED'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : status === 'REJECTED'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200';
+
+                  return (
+                    <div
+                      key={prod.id}
+                      className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3.5"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <img
+                          src={img}
+                          alt={prod.name}
+                          className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 bg-slate-100 border border-slate-100"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-bold text-slate-900 text-sm truncate">{prod.name}</h4>
+                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${statusBadge}`}>
+                              {status === 'APPROVED' ? 'LIVE / APPROVED' : status}
+                            </span>
+                            <span className="text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+                              {prod.category}
+                            </span>
+                          </div>
+                          <div className="text-xs font-extrabold text-emerald-700 mt-1">
+                            GH₵ {prod.price_ghs.toFixed(2)}{' '}
+                            <span className="text-slate-400 font-normal">/{prod.unit}</span>
+                            <span className="text-slate-500 font-medium ml-2">
+                              · Qty: {prod.quantity} ({prod.availability_status})
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span>Farmer: <strong className="text-slate-700">{prod.farmer_name || `Farmer #${prod.farmer_id}`}</strong></span>
+                            <span className="flex items-center gap-0.5 text-slate-400">
+                              <MapPin className="w-3 h-3" /> {prod.location}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Admin Moderation & Edit/Delete Controls */}
+                      <div className="flex items-center gap-1.5 flex-wrap self-end md:self-center shrink-0">
+                        {status !== 'APPROVED' && (
+                          <button
+                            onClick={() => handleProductApproval(prod.id, 'APPROVED')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve Live</span>
+                          </button>
+                        )}
+                        {status !== 'REJECTED' && (
+                          <button
+                            onClick={() => handleProductApproval(prod.id, 'REJECTED')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => openEditProduct(prod)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                          title="Edit Product"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          onClick={() => setConfirmDelete({ type: 'product', id: prod.id, label: prod.name })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+                          title="Delete Product"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── TAB 2: USER DIRECTORY & ROLE MANAGEMENT ─────────────── */}
         {activeTab === 'users' && (
           <div className="space-y-4">
             {/* Filter & Search Bar */}
@@ -284,6 +639,7 @@ export const AdminPage: React.FC = () => {
             {/* Users Card List (Mobile-friendly cards) */}
             <div className="space-y-2.5">
               {filteredUsers.map((u) => {
+                const isSelf = user?.id === u.id;
                 const roleBadgeColor =
                   u.role === 'admin'
                     ? 'bg-purple-50 text-purple-700 border-purple-200'
@@ -296,29 +652,37 @@ export const AdminPage: React.FC = () => {
                 return (
                   <div
                     key={u.id}
-                    className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                   >
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center font-bold text-sm shrink-0">
                         {u.full_name.charAt(0)}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
                           <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${roleBadgeColor}`}>
                             {u.role === 'delivery_agent' ? 'transporter' : u.role}
                           </span>
+                          {!u.is_active && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                              Inactive
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-slate-500 font-mono truncate">{u.email}</div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">Location: {u.location || 'Ghana'}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Location: {u.location || 'Ghana'} {u.phone_number ? `· ${u.phone_number}` : ''}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 self-end sm:self-center">
+                    <div className="flex items-center gap-1.5 flex-wrap self-end lg:self-center">
                       <select
                         value={u.role === 'delivery_agent' ? 'transporter' : u.role}
                         onChange={(e) => handleChangeRole(u.id, e.target.value)}
-                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-purple-500"
+                        disabled={isSelf}
+                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-purple-500 disabled:opacity-60"
                       >
                         <option value="buyer">Buyer</option>
                         <option value="farmer">Farmer</option>
@@ -327,15 +691,36 @@ export const AdminPage: React.FC = () => {
                       </select>
 
                       <button
-                        onClick={() => handleToggleUserStatus(u.id, u.is_active)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                          u.is_active
-                            ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
-                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                        }`}
+                        onClick={() => openEditUser(u)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                       >
-                        {u.is_active ? 'Deactivate' : 'Activate'}
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
                       </button>
+
+                      {!isSelf && (
+                        <>
+                          <button
+                            onClick={() => handleToggleUserStatus(u.id, u.is_active)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                              u.is_active
+                                ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+                            }`}
+                          >
+                            {u.is_active ? 'Deactivate' : 'Activate'}
+                          </button>
+
+                          <button
+                            onClick={() => setConfirmDelete({ type: 'user', id: u.id, label: `${u.full_name} (${u.email})` })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+                            title="Remove User"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -344,7 +729,7 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* ── TAB 2: AI RECOMMENDATIONS ENGINE DIAGNOSTICS ────────── */}
+        {/* ── TAB 3: AI RECOMMENDATIONS ENGINE DIAGNOSTICS ────────── */}
         {activeTab === 'ai' && aiMetrics && (
           <div className="bg-gradient-to-br from-slate-900 via-purple-950 to-slate-950 text-white rounded-3xl p-6 shadow-sm border border-purple-900/60 space-y-4">
             <div className="flex items-center justify-between">
@@ -382,7 +767,7 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* ── TAB 3: AUDIT TRAIL & COMPLIANCE LOGS ─────────────────── */}
+        {/* ── TAB 4: AUDIT TRAIL & COMPLIANCE LOGS ─────────────────── */}
         {activeTab === 'audit' && (
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
@@ -406,7 +791,11 @@ export const AdminPage: React.FC = () => {
                     <p className="text-slate-600 text-xs mt-1 truncate">{log.details}</p>
                   </div>
                   <div className="text-right shrink-0 text-[11px] text-slate-400">
-                    <div>{new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+                    <div>
+                      {log.timestamp
+                        ? new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        : ''}
+                    </div>
                     <div className="font-mono text-[10px] text-slate-400">{log.ip_address}</div>
                   </div>
                 </div>
@@ -414,8 +803,334 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
         )}
-
       </div>
+
+      {/* ── MODAL: EDIT PRODUCT ──────────────────────────────────── */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
+                  <Edit2 className="w-4 h-4" />
+                </div>
+                <h3 className="font-extrabold text-slate-900 text-base">Edit Produce Listing</h3>
+              </div>
+              <button onClick={() => setEditingProduct(null)} className="p-1 rounded-xl text-slate-400 hover:bg-slate-100">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProduct} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Produce Name</label>
+                <input
+                  type="text"
+                  required
+                  value={prodForm.name}
+                  onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-medium focus:outline-purple-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Category</label>
+                  <select
+                    value={prodForm.category}
+                    onChange={(e) => setProdForm({ ...prodForm, category: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  >
+                    <option value="Vegetables">Vegetables</option>
+                    <option value="Tubers & Roots">Tubers & Roots</option>
+                    <option value="Fruits">Fruits</option>
+                    <option value="Grains & Cereals">Grains & Cereals</option>
+                    <option value="Spices">Spices</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Approval Status</label>
+                  <select
+                    value={prodForm.approval_status}
+                    onChange={(e) => setProdForm({ ...prodForm, approval_status: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                  >
+                    <option value="PENDING">Pending Review</option>
+                    <option value="APPROVED">Approved (Live)</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Price (GH₵)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={prodForm.priceGhs}
+                    onChange={(e) => setProdForm({ ...prodForm, priceGhs: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Stock Qty</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    required
+                    value={prodForm.quantity}
+                    onChange={(e) => setProdForm({ ...prodForm, quantity: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Unit</label>
+                  <input
+                    type="text"
+                    required
+                    value={prodForm.unit}
+                    onChange={(e) => setProdForm({ ...prodForm, unit: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Location</label>
+                  <input
+                    type="text"
+                    required
+                    value={prodForm.location}
+                    onChange={(e) => setProdForm({ ...prodForm, location: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Availability</label>
+                  <select
+                    value={prodForm.availability_status}
+                    onChange={(e) => setProdForm({ ...prodForm, availability_status: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  >
+                    <option value="available">Available</option>
+                    <option value="out_of_stock">Out of Stock</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={prodForm.description}
+                  onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 font-medium"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingProduct}
+                  className="flex-1 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold shadow-md disabled:opacity-60 cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSavingProduct ? 'Saving...' : 'Save Changes'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: EDIT USER ─────────────────────────────────────── */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
+                  <Edit2 className="w-4 h-4" />
+                </div>
+                <h3 className="font-extrabold text-slate-900 text-base">Edit User Account</h3>
+              </div>
+              <button onClick={() => setEditingUser(null)} className="p-1 rounded-xl text-slate-400 hover:bg-slate-100">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUser} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={userForm.full_name}
+                  onChange={(e) => setUserForm({ ...userForm, full_name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-medium focus:outline-purple-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={userForm.email}
+                  onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-medium focus:outline-purple-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    value={userForm.phone_number}
+                    onChange={(e) => setUserForm({ ...userForm, phone_number: e.target.value })}
+                    placeholder="e.g. 0240000000"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Account Role</label>
+                  <select
+                    value={userForm.role}
+                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
+                    disabled={user?.id === editingUser.id}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold disabled:opacity-60"
+                  >
+                    <option value="buyer">Buyer</option>
+                    <option value="farmer">Farmer</option>
+                    <option value="transporter">Transporter</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Location / Region</label>
+                  <input
+                    type="text"
+                    value={userForm.location}
+                    onChange={(e) => setUserForm({ ...userForm, location: e.target.value })}
+                    list="ghana-regions-admin-edit"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-medium"
+                  />
+                  <datalist id="ghana-regions-admin-edit">
+                    {GHANA_REGIONS_LIST.map((r) => (
+                      <option key={r.name} value={`${r.capital}, ${r.name} Region`} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Ghana Card / National ID</label>
+                  <input
+                    type="text"
+                    value={userForm.national_id}
+                    onChange={(e) => setUserForm({ ...userForm, national_id: e.target.value })}
+                    placeholder="GHA-XXXXXXXXX-X"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-6 pt-1">
+                <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={userForm.is_active}
+                    disabled={user?.id === editingUser.id}
+                    onChange={(e) => setUserForm({ ...userForm, is_active: e.target.checked })}
+                    className="rounded accent-purple-600"
+                  />
+                  <span>Active Account</span>
+                </label>
+
+                <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={userForm.is_verified}
+                    onChange={(e) => setUserForm({ ...userForm, is_verified: e.target.checked })}
+                    className="rounded accent-emerald-600"
+                  />
+                  <span>Verified Badge</span>
+                </label>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingUser}
+                  className="flex-1 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold shadow-md disabled:opacity-60 cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSavingUser ? 'Saving...' : 'Save User'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: CONFIRM DELETE ────────────────────────────────── */}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div className="text-center">
+              <h3 className="font-extrabold text-slate-900 text-base">
+                {confirmDelete.type === 'product' ? 'Delete Produce Listing?' : 'Remove User Account?'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Are you sure you want to permanently remove{' '}
+                <strong className="text-slate-800">{confirmDelete.label}</strong>? This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setConfirmDelete(null)}
+                disabled={isDeleting}
+                className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="flex-1 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md disabled:opacity-60 cursor-pointer"
+              >
+                {isDeleting ? 'Removing...' : 'Yes, Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

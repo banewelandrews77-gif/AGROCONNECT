@@ -23,6 +23,17 @@ from app.routers import (
 # Auto-create database tables
 if os.environ.get("TESTING") != "true":
     Base.metadata.create_all(bind=engine)
+    # Ensure schema migrations for existing SQLite databases
+    try:
+        from sqlalchemy import text, inspect
+        inspector = inspect(engine)
+        if "products" in inspector.get_table_names():
+            cols = [c["name"] for c in inspector.get_columns("products")]
+            if "approval_status" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE products ADD COLUMN approval_status VARCHAR(50) DEFAULT 'PENDING' NOT NULL"))
+    except Exception as e:
+        print(f"Schema migration check warning: {e}")
 
 def init_system_admin():
     if os.environ.get("TESTING") == "true":
