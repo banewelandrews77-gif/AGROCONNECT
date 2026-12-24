@@ -17,7 +17,7 @@ import { useCart } from '../context/CartContext';
 
 export const MobileBottomNav: React.FC = () => {
   const { user } = useAuth();
-  const { totalItems } = useCart();
+  const { totalItems, canPurchase } = useCart();
 
   const getProfileLink = () => {
     if (!user) return { to: '/login', label: 'Sign In', icon: LogIn };
@@ -66,7 +66,7 @@ export const MobileBottomNav: React.FC = () => {
             <>
               <div className={`p-1 rounded-xl transition-all relative ${isActive ? 'bg-emerald-50 scale-105' : ''}`}>
                 <Layers className="w-5 h-5" />
-                {totalItems > 0 && (
+                {canPurchase && totalItems > 0 && (
                   <span className="absolute -top-1 -right-1 bg-emerald-600 text-white text-[9px] font-extrabold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
                     {totalItems}
                   </span>

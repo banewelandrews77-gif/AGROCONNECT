@@ -93,42 +93,39 @@ Never share this code with anyone.
 Takoradi Technical University Computer Science Dept.
 """
 
-    smtp_host = getattr(settings, "SMTP_HOST", "") or os.getenv("SMTP_HOST", "")
-    smtp_port = int(getattr(settings, "SMTP_PORT", 587) or os.getenv("SMTP_PORT", 587))
-    smtp_user = getattr(settings, "SMTP_USER", "") or os.getenv("SMTP_USER", "")
-    smtp_password = getattr(settings, "SMTP_PASSWORD", "") or os.getenv("SMTP_PASSWORD", "")
-    from_email = getattr(settings, "EMAILS_FROM_EMAIL", "noreply@agroconnect.com") or os.getenv("EMAILS_FROM_EMAIL", "noreply@agroconnect.com")
+    from app.database import SessionLocal
+    from app.services.email_service import get_effective_email_config, send_email_message
 
-    # If live SMTP host & user credentials are configured, send real email over SMTP
-    if smtp_host and smtp_user:
-        try:
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = subject
-            msg["From"] = f"AGROCONNECT <{from_email}>"
-            msg["To"] = recipient_email
+    db = None
+    try:
+        db = SessionLocal()
+        cfg = get_effective_email_config(db)
+        if cfg["enabled"] and cfg["configured"] and os.getenv("TESTING") != "true":
+            res = send_email_message(
+                db=db,
+                recipient_email=recipient_email,
+                subject=subject,
+                body_text=text_content,
+                body_html=html_content,
+                category="OTP",
+                persist=True,
+            )
+            if res.get("smtp_delivered"):
+                logger.info(f"OTP successfully delivered via SMTP to {mask_identifier(recipient_email)}")
+                print(f"[OTP DISPATCH - EMAIL] Successfully dispatched OTP to {recipient_email}")
+                return True
+    except Exception as e:
+        logger.error(f"Failed to dispatch OTP email via email_service: {e}")
+    finally:
+        if db is not None:
+            db.close()
 
-            msg.attach(MIMEText(text_content, "plain"))
-            msg.attach(MIMEText(html_content, "html"))
-
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-                server.starttls()
-                server.login(smtp_user, smtp_password)
-                server.sendmail(from_email, [recipient_email], msg.as_string())
-
-            logger.info(f"OTP successfully delivered via SMTP to {mask_identifier(recipient_email)}")
-            print(f"[OTP DISPATCH - EMAIL] Successfully dispatched OTP to {recipient_email}")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to send email OTP via SMTP: {e}")
-            print(f"[OTP DISPATCH - EMAIL ERROR] SMTP dispatch failed: {e}")
-            # Fallback to local dispatch log
-    
     # If SMTP is not yet configured, log dispatch to server output so development and testing proceed seamlessly
     print(f"\n=======================================================")
     print(f"[EMAIL OTP] Dispatching to device: {recipient_email}")
     print(f"   OTP Code  : {otp_code}")
     print(f"   Valid For : {validity_minutes} minutes")
-    print(f"   Notice    : Set SMTP_HOST & SMTP_USER in .env for live email delivery.")
+    print(f"   Notice    : Configure Email Account in Admin Portal -> Integrations or .env for live email delivery.")
     print(f"=======================================================\n")
     return True
 

@@ -14,6 +14,7 @@ from app.schemas.message import (
 )
 from app.services.auth import get_current_user
 from app.services.websocket import ws_manager
+from app.services.email_service import send_email_message
 
 router = APIRouter(prefix="", tags=["Messaging"])
 
@@ -82,6 +83,16 @@ def start_conversation(
 
     return format_conversation_out(conv)
 
+def _assert_conversation_access(conv: Conversation, current_user: User) -> None:
+    if current_user.role == "admin":
+        return
+    if conv.buyer_id == current_user.id:
+        return
+    if conv.farmer and conv.farmer.user_id == current_user.id:
+        return
+    raise HTTPException(status_code=403, detail="Unauthorized to access this conversation")
+
+
 @router.get("/conversations/{id}/messages", response_model=List[MessageOut])
 def get_messages(
     id: int,
@@ -91,6 +102,7 @@ def get_messages(
     conv = db.query(Conversation).filter(Conversation.id == id).first()
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    _assert_conversation_access(conv, current_user)
 
     # Mark unread messages as read
     for msg in conv.messages:
@@ -121,6 +133,7 @@ async def send_message(
     conv = db.query(Conversation).filter(Conversation.id == id).first()
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    _assert_conversation_access(conv, current_user)
 
     msg = Message(
         conversation_id=conv.id,
@@ -147,6 +160,28 @@ async def send_message(
         },
         recipient_user_id
     )
+
+    # Also dispatch email notification / copy to recipient's email inbox
+    try:
+        recipient_user = db.query(User).filter(User.id == recipient_user_id).first()
+        if recipient_user and recipient_user.email:
+            send_email_message(
+                db=db,
+                recipient_email=recipient_user.email,
+                recipient_user_id=recipient_user.id,
+                sender_user_id=current_user.id,
+                reply_to=current_user.email,
+                subject=f"New message from {current_user.full_name} on AGROCONNECT",
+                body_text=(
+                    f"Hello {recipient_user.full_name},\n\n"
+                    f"{current_user.full_name} sent you a message on AGROCONNECT:\n\n"
+                    f"\"{msg.text}\"\n\n"
+                    f"You can reply directly in the AGROCONNECT Messages & Email Inbox or reply to this email."
+                ),
+                category="USER_MESSAGE",
+            )
+    except Exception:
+        pass
 
     return MessageOut(
         id=msg.id,

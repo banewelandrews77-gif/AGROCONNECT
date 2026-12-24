@@ -65,8 +65,13 @@ export const FarmerDashboardPage: React.FC = () => {
   const [accountNumber, setAccountNumber] = useState('');
   const [businessName, setBusinessName] = useState('');
 
+  const isFarmerOrAdmin = Boolean(user && (user.role === 'farmer' || user.role === 'admin'));
+
   const fetchData = async () => {
-    if (!user) return;
+    if (!isFarmerOrAdmin) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       // 1. Get farmer profile
@@ -94,8 +99,10 @@ export const FarmerDashboardPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (user) {
+    if (isFarmerOrAdmin) {
       fetchData();
+    } else {
+      setIsLoading(false);
     }
   }, [user]);
 
@@ -249,6 +256,50 @@ export const FarmerDashboardPage: React.FC = () => {
 
   const totalSettledGhs = settlements.reduce((acc, s) => acc + (s.farmer_share_ghs || 0), 0);
   const pendingOrdersCount = orders.filter((o) => o.order_status !== 'DELIVERED' && o.order_status !== 'CANCELLED').length;
+  const pendingApprovalCount = products.filter((p) => (p.approval_status || 'PENDING') === 'PENDING').length;
+
+  if (!user || !isFarmerOrAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 pb-28">
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-8 max-w-md w-full text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-100">
+            <Sprout className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-extrabold text-slate-900">Farmer Hub Access Only</h2>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            {user
+              ? `Your account (${user.full_name}) is currently signed in as a ${
+                  user.role === 'delivery_agent' ? 'Transporter' : user.role
+                }. Only registered Farmers and Admins can upload or manage farm produce.`
+              : 'Sign in with a verified Farmer account to upload harvests, manage orders, and receive Paystack settlements.'}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
+            <Link
+              to="/"
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
+            >
+              Browse Marketplace
+            </Link>
+            {!user ? (
+              <Link
+                to="/login"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
+              >
+                Sign In as Farmer
+              </Link>
+            ) : (
+              <Link
+                to="/register"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
+              >
+                Register Farmer Account
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50/80 pb-28 md:pb-16 antialiased selection:bg-emerald-500 selection:text-white">
@@ -407,7 +458,18 @@ export const FarmerDashboardPage: React.FC = () => {
 
         {/* TAB 1: MY PRODUCE */}
         {activeTab === 'products' && (
-          <div>
+          <div className="space-y-4">
+            {pendingApprovalCount > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-3 text-xs text-amber-950">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-extrabold">
+                    {pendingApprovalCount} produce item{pendingApprovalCount === 1 ? '' : 's'} awaiting Admin approval:
+                  </span>{' '}
+                  New farmer listings are held as <strong>Pending Admin Approval</strong> and will appear live on the Buyer Marketplace immediately once an Admin approves them in the Admin Portal.
+                </div>
+              </div>
+            )}
             {isLoading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {Array.from({ length: 4 }).map((_, i) => (

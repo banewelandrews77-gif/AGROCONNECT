@@ -54,7 +54,7 @@ const REPORT_REASONS = [
 
 export const LivePage: React.FC = () => {
   const { user } = useAuth();
-  const { addToCart } = useCart();
+  const { addToCart, canPurchase } = useCart();
   const toast = useToast();
 
   // Navigation Mode
@@ -111,6 +111,7 @@ export const LivePage: React.FC = () => {
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const commentsContainerRef = useRef<HTMLDivElement>(null);
   const prevCommentCountRef = useRef<number>(0);
+  const deepLinkedStreamRef = useRef<number | null>(null);
 
   const isFarmerOrAdmin = user?.role === 'farmer' || user?.role === 'admin';
 
@@ -460,7 +461,11 @@ export const LivePage: React.FC = () => {
 
       const proto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-      const wsUrl = `${proto}//${host}:8000/api/live/ws/${streamId}?stream_token=${encodeURIComponent(creds.token)}`;
+      const configuredWsBase = process.env.NEXT_PUBLIC_WS_BASE_URL;
+      const wsBase = configuredWsBase
+        ? configuredWsBase.replace(/\/$/, '')
+        : `${proto}//${host}:8000/api`;
+      const wsUrl = `${wsBase}/live/ws/${streamId}?stream_token=${encodeURIComponent(creds.token)}`;
 
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
@@ -830,6 +835,24 @@ export const LivePage: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || mode !== 'discover') return;
+    const streamParam = new URLSearchParams(window.location.search).get('stream');
+    if (!streamParam) return;
+    const targetId = Number(streamParam);
+    if (!targetId || Number.isNaN(targetId) || deepLinkedStreamRef.current === targetId) return;
+    deepLinkedStreamRef.current = targetId;
+
+    const match = liveStreams.find((s) => s.id === targetId);
+    if (match) {
+      handleWatchStream(match);
+    } else {
+      apiRequest<LiveStream>(`/live/streams/${targetId}`)
+        .then((s) => handleWatchStream(s))
+        .catch(() => {});
+    }
+  }, [liveStreams, mode]);
+
   const handleLeaveWatch = async () => {
     const streamId = activeStream?.id;
     cleanupConnections();
@@ -935,6 +958,10 @@ export const LivePage: React.FC = () => {
   };
 
   const handleQuickAddToCart = async (product: Product) => {
+    if (!canPurchase) {
+      toast.info('Only Buyer and Admin accounts can purchase products.', 'Purchase Restricted');
+      return;
+    }
     try {
       await addToCart(product.id, 1);
       toast.success(`Added 1 ${product.unit} of ${product.name} to cart!`);
@@ -1720,16 +1747,18 @@ export const LivePage: React.FC = () => {
                             </div>
                             <div className="text-[10px] text-slate-500">Tap for details</div>
                           </div>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickAddToCart(prod);
-                            }}
-                            className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 shadow-xs cursor-pointer"
-                            title="Add to Cart"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
+                          {canPurchase && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleQuickAddToCart(prod);
+                              }}
+                              className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 shadow-xs cursor-pointer"
+                              title="Add to Cart"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       );
                     })}

@@ -12,11 +12,20 @@ from app.services.auth import (
     verify_password,
     get_password_hash,
     create_access_token,
-    get_current_user
+    get_current_user,
+    get_token_claims,
+    oauth2_scheme,
 )
 from app.services.audit import log_audit
 from app.services.crypto import encrypt_value, decrypt_value
 from app.services.otp_service import dispatch_otp
+from app.services.security import (
+    enforce_rate_limit,
+    get_client_ip,
+    mask_identifier,
+    security_state,
+    validate_password_strength,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -25,6 +34,22 @@ def send_otp(req: OTPRequest, request: Request, db: Session = Depends(get_db)):
     identifier = req.identifier.strip().lower()
     if not identifier:
         raise HTTPException(status_code=400, detail="Identifier (email or phone) is required.")
+
+    client_ip = get_client_ip(request)
+    enforce_rate_limit(
+        f"otp_send:{client_ip}:{identifier}",
+        max_requests=5,
+        window_seconds=900,
+        detail="Too many OTP requests. Please wait 15 minutes before requesting another code.",
+    )
+
+    # Invalidate older unverified OTPs for the same identifier + purpose
+    db.query(OTPVerification).filter(
+        OTPVerification.identifier == identifier,
+        OTPVerification.purpose == req.purpose,
+        OTPVerification.is_verified == False,
+    ).delete(synchronize_session=False)
+    security_state.clear_otp_failures(f"{identifier}:{req.purpose}")
 
     # Create new OTP verification record
     otp_record = OTPVerification.create_otp_record(identifier=identifier, purpose=req.purpose, validity_minutes=10)
@@ -35,8 +60,13 @@ def send_otp(req: OTPRequest, request: Request, db: Session = Depends(get_db)):
     # Dispatch OTP directly to user's mobile device via SMS or Email
     dispatch_res = dispatch_otp(identifier=identifier, otp_code=otp_record.otp_code, validity_minutes=10)
 
-    client_ip = request.client.host if request.client else "unknown"
-    log_audit(db, action="OTP_SENT", resource="auth/send-otp", ip_address=client_ip, details=f"OTP dispatched to {identifier} via {dispatch_res['channel']} for {req.purpose}")
+    log_audit(
+        db,
+        action="OTP_SENT",
+        resource="auth/send-otp",
+        ip_address=client_ip,
+        details=f"OTP dispatched to {mask_identifier(identifier)} via {dispatch_res['channel']} for {req.purpose}",
+    )
 
     channel_name = "SMS text message" if dispatch_res["channel"] == "sms" else "email inbox"
     return {
@@ -50,6 +80,14 @@ def send_otp(req: OTPRequest, request: Request, db: Session = Depends(get_db)):
 @router.post("/verify-otp")
 def verify_otp(req: OTPVerify, request: Request, db: Session = Depends(get_db)):
     identifier = req.identifier.strip().lower()
+    client_ip = get_client_ip(request)
+    enforce_rate_limit(
+        f"otp_verify_ip:{client_ip}",
+        max_requests=25,
+        window_seconds=600,
+        detail="Too many verification attempts. Please wait a few minutes.",
+    )
+    otp_key = f"{identifier}:{req.purpose}"
     record = (
         db.query(OTPVerification)
         .filter(
@@ -62,16 +100,29 @@ def verify_otp(req: OTPVerify, request: Request, db: Session = Depends(get_db)):
     )
 
     if not record or not record.is_valid(req.otp_code):
+        if security_state.record_otp_failure(otp_key, max_attempts=5) and record:
+            db.delete(record)
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many invalid OTP attempts. This code has been invalidated — please request a new code."
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired OTP code. Please request a new code."
         )
 
+    security_state.clear_otp_failures(otp_key)
     record.is_verified = True
     db.commit()
 
-    client_ip = request.client.host if request.client else "unknown"
-    log_audit(db, action="OTP_VERIFIED", resource="auth/verify-otp", ip_address=client_ip, details=f"OTP verified successfully for {identifier}")
+    log_audit(
+        db,
+        action="OTP_VERIFIED",
+        resource="auth/verify-otp",
+        ip_address=client_ip,
+        details=f"OTP verified successfully for {mask_identifier(identifier)}",
+    )
 
     return {
         "success": True,
@@ -81,12 +132,22 @@ def verify_otp(req: OTPVerify, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/register", response_model=Token)
 def register(user_in: UserRegister, request: Request, db: Session = Depends(get_db)):
+    client_ip = get_client_ip(request)
+    enforce_rate_limit(
+        f"register_ip:{client_ip}",
+        max_requests=15,
+        window_seconds=900,
+        detail="Too many registration attempts from this network. Please try again later.",
+    )
     # Prevent unauthorized privilege escalation
     if user_in.role == "admin" or user_in.role not in ["buyer", "farmer", "delivery_agent", "transporter"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="System Administrator accounts cannot be self-registered publicly. Administrators must log in using system master credentials."
         )
+
+    # Enforce strong password policy to resist cracking
+    validate_password_strength(user_in.password)
 
     # Trust & Compliance Verification: Farmers and Transporters must supply National ID (Ghana Card / ID)
     if user_in.role in ["farmer", "delivery_agent", "transporter"]:
@@ -212,11 +273,30 @@ def register(user_in: UserRegister, request: Request, db: Session = Depends(get_
 def login(login_in: UserLogin, request: Request, db: Session = Depends(get_db)):
     # Normalize email: trim leading/trailing whitespace and convert to lowercase
     normalized_email = login_in.email.strip().lower()
+    client_ip = get_client_ip(request)
+    lock_key = f"login:{client_ip}:{normalized_email}"
+
+    is_locked, retry_after = security_state.is_locked_out(lock_key)
+    if is_locked:
+        log_audit(
+            db,
+            action="LOGIN_LOCKED",
+            resource="auth/login",
+            ip_address=client_ip,
+            details=f"Blocked login attempt during brute-force lockout for {mask_identifier(normalized_email)}",
+            status="FAILED",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed login attempts. Account temporarily locked for {max(1, retry_after // 60)} minute(s).",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
-    client_ip = request.client.host if request.client else "unknown"
 
     if not user:
-        log_audit(db, action="USER_LOGIN", resource="auth/login", ip_address=client_ip, details=f"Failed login attempt: email '{normalized_email}' not found", status="FAILED")
+        security_state.record_failed_login(lock_key, max_attempts=5, window_seconds=900, lockout_seconds=900)
+        log_audit(db, action="USER_LOGIN", resource="auth/login", ip_address=client_ip, details=f"Failed login attempt: email '{mask_identifier(normalized_email)}' not found", status="FAILED")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"No account found with email '{normalized_email}'. Please check your spelling or register a new account.",
@@ -224,7 +304,28 @@ def login(login_in: UserLogin, request: Request, db: Session = Depends(get_db)):
         )
 
     if not verify_password(login_in.password, user.hashed_password):
-        log_audit(db, action="USER_LOGIN", user_id=user.id, resource="auth/login", ip_address=client_ip, details=f"Failed login attempt: incorrect password for {normalized_email}", status="FAILED")
+        locked, remaining_or_secs = security_state.record_failed_login(
+            lock_key, max_attempts=5, window_seconds=900, lockout_seconds=900
+        )
+        log_audit(
+            db,
+            action="LOGIN_LOCKED" if locked else "USER_LOGIN",
+            user_id=user.id,
+            resource="auth/login",
+            ip_address=client_ip,
+            details=(
+                f"Account temporarily locked after 5 failed password attempts for {mask_identifier(normalized_email)}"
+                if locked
+                else f"Failed login attempt: incorrect password ({remaining_or_secs} attempt(s) left)"
+            ),
+            status="FAILED",
+        )
+        if locked:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Account temporarily locked for 15 minutes.",
+                headers={"Retry-After": str(remaining_or_secs)},
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect password for this account. Please verify your password and try again.",
@@ -232,8 +333,9 @@ def login(login_in: UserLogin, request: Request, db: Session = Depends(get_db)):
         )
 
     if not user.is_active:
-        raise HTTPException(status_code=400, detail="User account is deactivated. Please contact support.")
+        raise HTTPException(status_code=403, detail="User account is deactivated. Please contact support.")
 
+    security_state.clear_failed_logins(lock_key)
     log_audit(db, action="USER_LOGIN", user_id=user.id, resource="auth/login", ip_address=client_ip, details="Successful login")
     token = create_access_token(data={"sub": user.email, "user_id": user.id, "role": user.role})
     return {
@@ -247,7 +349,20 @@ def get_me(current_user: User = Depends(get_current_user)):
     return current_user
 
 @router.post("/logout")
-def logout(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    client_ip = request.client.host if request.client else "unknown"
-    log_audit(db, action="USER_LOGOUT", user_id=current_user.id, resource="auth/logout", ip_address=client_ip, details="User logged out")
+def logout(
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        claims = get_token_claims(token)
+        jti = claims.get("jti")
+        exp = float(claims.get("exp") or 0)
+        if jti:
+            security_state.revoke_token(jti, exp)
+    except Exception:
+        pass
+    client_ip = get_client_ip(request)
+    log_audit(db, action="USER_LOGOUT", user_id=current_user.id, resource="auth/logout", ip_address=client_ip, details="User logged out and token revoked")
     return {"message": "Successfully logged out"}

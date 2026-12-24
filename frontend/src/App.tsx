@@ -7,14 +7,15 @@ import { Navbar } from './components/Navbar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { CartDrawer } from './components/CartDrawer';
 import { Footer } from './components/Footer';
-import { MarketplacePage } from './pages/MarketplacePage';
-import { FarmerDashboardPage } from './pages/FarmerDashboardPage';
-import { DeliveriesPage } from './pages/DeliveriesPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { AdminPage } from './pages/AdminPage';
-import { MessagesPage } from './pages/MessagesPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { LoginPage } from './pages/LoginPage';
+import { MarketplacePage } from './views/MarketplacePage';
+import { FarmerDashboardPage } from './views/FarmerDashboardPage';
+import { DeliveriesPage } from './views/DeliveriesPage';
+import { OrdersPage } from './views/OrdersPage';
+import { AdminPage } from './views/AdminPage';
+import { MessagesPage } from './views/MessagesPage';
+import { RegisterPage } from './views/RegisterPage';
+import { LoginPage } from './views/LoginPage';
+import { LivePage } from './views/LivePage';
 
 function AppContent() {
   const { isLoading } = useAuth();
@@ -44,6 +45,7 @@ function AppContent() {
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/live" element={<LivePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

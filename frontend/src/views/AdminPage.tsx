@@ -25,12 +25,19 @@ import {
   Flag,
   PhoneOff,
   EyeOff,
-  Ban
+  Ban,
+  Mail,
+  KeyRound,
+  Plug,
+  Save,
+  Send,
+  Server,
+  Lock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
-import { User, AuditLog, Product, LiveStream, LiveReport } from '../types';
+import { User, AuditLog, Product, LiveStream, LiveReport, IntegrationStatus } from '../types';
 import { GHANA_REGIONS_LIST } from '../utils/ghanaGeo';
 
 export const AdminPage: React.FC = () => {
@@ -43,9 +50,41 @@ export const AdminPage: React.FC = () => {
   const [liveStreams, setLiveStreams] = useState<LiveStream[]>([]);
   const [liveReports, setLiveReports] = useState<LiveReport[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<'products' | 'users' | 'live' | 'ai' | 'audit'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'users' | 'live' | 'integrations' | 'ai' | 'audit'>('products');
+
+  // Integrations Form State (Paystack + System Email)
+  const [paystackForm, setPaystackForm] = useState({
+    public_key: '',
+    secret_key: '',
+    commission_percent: '5',
+    business_name: 'AgroConnect Ghana',
+    settlement_bank: '',
+    account_number: ''
+  });
+  const [emailForm, setEmailForm] = useState({
+    smtp_host: 'smtp.gmail.com',
+    smtp_port: '587',
+    smtp_user: '',
+    smtp_password: '',
+    imap_host: 'imap.gmail.com',
+    imap_port: '993',
+    from_email: '',
+    from_name: 'AgroConnect Ghana',
+    enabled: true
+  });
+  const [testEmailAddress, setTestEmailAddress] = useState('');
+  const [isSavingPaystack, setIsSavingPaystack] = useState(false);
+  const [isTestingPaystack, setIsTestingPaystack] = useState(false);
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const [isTestingEmail, setIsTestingEmail] = useState(false);
+  const [isSyncingEmails, setIsSyncingEmails] = useState(false);
+  const [emailTestResult, setEmailTestResult] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
   const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
   const [userSearch, setUserSearch] = useState<string>('');
   const [productApprovalFilter, setProductApprovalFilter] = useState<string>('all');
@@ -95,14 +134,15 @@ export const AdminPage: React.FC = () => {
     }
     setIsLoading(true);
     try {
-      const [m, ai, u, p, ls, lr, a] = await Promise.all([
+      const [m, ai, u, p, ls, lr, a, integ] = await Promise.all([
         apiRequest<any>('/admin/metrics'),
         apiRequest<any>('/recommendations/metrics'),
         apiRequest<User[]>('/admin/users'),
         apiRequest<Product[]>('/admin/products'),
         apiRequest<LiveStream[]>('/admin/live/streams'),
         apiRequest<LiveReport[]>('/admin/live/reports'),
-        apiRequest<AuditLog[]>('/admin/audit-logs?limit=40')
+        apiRequest<AuditLog[]>('/admin/audit-logs?limit=40'),
+        apiRequest<IntegrationStatus>('/admin/integrations').catch(() => null)
       ]);
       setMetrics(m);
       setAiMetrics(ai);
@@ -111,6 +151,33 @@ export const AdminPage: React.FC = () => {
       setLiveStreams(Array.isArray(ls) ? ls : []);
       setLiveReports(Array.isArray(lr) ? lr : []);
       setAuditLogs(Array.isArray(a) ? a : []);
+      if (integ) {
+        setIntegrationStatus(integ);
+        setPaystackForm((prev) => ({
+          ...prev,
+          public_key: integ.paystack_public_key || '',
+          secret_key: '',
+          commission_percent: String(integ.platform_commission_percent ?? 5),
+          business_name: integ.paystack_business_name || 'AgroConnect Ghana',
+          settlement_bank: integ.paystack_settlement_bank || '',
+          account_number: ''
+        }));
+        setEmailForm((prev) => ({
+          ...prev,
+          smtp_host: integ.smtp_host || 'smtp.gmail.com',
+          smtp_port: String(integ.smtp_port || 587),
+          smtp_user: integ.smtp_user || '',
+          smtp_password: '',
+          imap_host: integ.imap_host || 'imap.gmail.com',
+          imap_port: String(integ.imap_port || 993),
+          from_email: integ.emails_from_email || '',
+          from_name: integ.emails_from_name || 'AgroConnect Ghana',
+          enabled: integ.email_enabled
+        }));
+        if (!testEmailAddress && user?.email) {
+          setTestEmailAddress(user.email);
+        }
+      }
     } catch (err: any) {
       if (!err?.message?.includes('authenticated')) {
         console.error('Error fetching admin data:', err);
@@ -127,6 +194,130 @@ export const AdminPage: React.FC = () => {
       setIsLoading(false);
     }
   }, [user]);
+
+  const handleSavePaystack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingPaystack(true);
+    try {
+      const payload: Record<string, any> = {
+        public_key: paystackForm.public_key.trim(),
+        commission_percent: Number(paystackForm.commission_percent) || 5,
+        business_name: paystackForm.business_name.trim(),
+        settlement_bank: paystackForm.settlement_bank.trim()
+      };
+      if (paystackForm.secret_key.trim()) {
+        payload.secret_key = paystackForm.secret_key.trim();
+      }
+      if (paystackForm.account_number.trim()) {
+        payload.account_number = paystackForm.account_number.trim();
+      }
+      const updated = await apiRequest<IntegrationStatus>('/admin/integrations/paystack', {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      });
+      setIntegrationStatus(updated);
+      setPaystackForm((prev) => ({ ...prev, secret_key: '', account_number: '' }));
+      toast.success('Paystack settlement & API credentials saved!');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save Paystack settings');
+    } finally {
+      setIsSavingPaystack(false);
+    }
+  };
+
+  const handleTestPaystack = async () => {
+    setIsTestingPaystack(true);
+    try {
+      const res = await apiRequest<{ valid: boolean; mode: string; message: string }>(
+        '/admin/integrations/paystack/test',
+        { method: 'POST' }
+      );
+      if (res.valid) {
+        toast.success(`Paystack Verified (${res.mode}): ${res.message}`);
+      } else {
+        toast.error(res.message || 'Paystack connection check failed');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Could not test Paystack credentials');
+    } finally {
+      setIsTestingPaystack(false);
+    }
+  };
+
+  const handleSaveEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingEmail(true);
+    try {
+      const payload: Record<string, any> = {
+        smtp_host: emailForm.smtp_host.trim(),
+        smtp_port: Number(emailForm.smtp_port) || 587,
+        smtp_user: emailForm.smtp_user.trim(),
+        imap_host: emailForm.imap_host.trim(),
+        imap_port: Number(emailForm.imap_port) || 993,
+        from_email: (emailForm.from_email || emailForm.smtp_user).trim(),
+        from_name: emailForm.from_name.trim(),
+        enabled: emailForm.enabled
+      };
+      if (emailForm.smtp_password.trim()) {
+        payload.smtp_password = emailForm.smtp_password.trim();
+      }
+      const updated = await apiRequest<IntegrationStatus>('/admin/integrations/email', {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      });
+      setIntegrationStatus(updated);
+      setEmailForm((prev) => ({ ...prev, smtp_password: '' }));
+      toast.success('Platform email account configuration saved!');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save email settings');
+    } finally {
+      setIsSavingEmail(false);
+    }
+  };
+
+  const handleTestEmail = async () => {
+    if (!testEmailAddress.trim()) {
+      toast.error('Enter a recipient email address for the test message.');
+      return;
+    }
+    setIsTestingEmail(true);
+    setEmailTestResult(null);
+    try {
+      const res = await apiRequest<{ success: boolean; status: string; message: string }>(
+        '/admin/integrations/email/test',
+        {
+          method: 'POST',
+          body: JSON.stringify({ recipient_email: testEmailAddress.trim() })
+        }
+      );
+      setEmailTestResult({ success: res.success, message: res.message });
+      if (res.success) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message || 'Email delivery failed');
+      }
+    } catch (err: any) {
+      const errMsg = err.message || 'Email test failed';
+      setEmailTestResult({ success: false, message: errMsg });
+      toast.error(errMsg);
+    } finally {
+      setIsTestingEmail(false);
+    }
+  };
+
+  const handleSyncEmails = async () => {
+    setIsSyncingEmails(true);
+    try {
+      const res = await apiRequest<{ synced_count: number; message: string }>('/emails/sync', {
+        method: 'POST'
+      });
+      toast.success(res.message || `Synced ${res.synced_count} email(s).`);
+    } catch (err: any) {
+      toast.error(err.message || 'IMAP inbox sync failed');
+    } finally {
+      setIsSyncingEmails(false);
+    }
+  };
 
   /* ── PRODUCT APPROVAL & CRUD HANDLERS ──────────────────────── */
   const handleProductApproval = async (productId: number, statusValue: 'APPROVED' | 'REJECTED' | 'PENDING') => {
@@ -205,18 +396,6 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleChangeRole = async (userId: number, newRole: string) => {
-    try {
-      await apiRequest(`/admin/users/${userId}/role?role=${newRole}`, {
-        method: 'PUT'
-      });
-      toast.success(`User role updated to ${newRole}.`);
-      fetchAdminData();
-    } catch (err: any) {
-      toast.error(err.message || 'Role change failed');
-    }
-  };
-
   const openEditUser = (target: User) => {
     setEditingUser(target);
     setUserForm({
@@ -236,9 +415,12 @@ export const AdminPage: React.FC = () => {
     if (!editingUser) return;
     setIsSavingUser(true);
     try {
+      // Explicitly omit role — user roles are permanently locked
+      const { role: _immutableRole, ...editableFields } = userForm;
+      void _immutableRole;
       await apiRequest(`/admin/users/${editingUser.id}`, {
         method: 'PUT',
-        body: JSON.stringify(userForm)
+        body: JSON.stringify(editableFields)
       });
       toast.success(`Updated user "${userForm.full_name}" successfully.`);
       setEditingUser(null);
@@ -508,6 +690,18 @@ export const AdminPage: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab('integrations')}
+            className={`flex-1 min-w-[125px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              activeTab === 'integrations'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <Plug className="w-3.5 h-3.5 shrink-0" />
+            <span>Paystack & Email</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('ai')}
             className={`flex-1 min-w-[85px] py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'ai'
@@ -757,17 +951,13 @@ export const AdminPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap self-end lg:self-center">
-                      <select
-                        value={u.role === 'delivery_agent' ? 'transporter' : u.role}
-                        onChange={(e) => handleChangeRole(u.id, e.target.value)}
-                        disabled={isSelf}
-                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-purple-500 disabled:opacity-60"
+                      <span
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 capitalize"
+                        title="Account roles are permanent and cannot be changed"
                       >
-                        <option value="buyer">Buyer</option>
-                        <option value="farmer">Farmer</option>
-                        <option value="transporter">Transporter</option>
-                        <option value="admin">Admin</option>
-                      </select>
+                        <Lock className="w-3 h-3 text-slate-400" />
+                        <span>{u.role === 'delivery_agent' ? 'transporter' : u.role}</span>
+                      </span>
 
                       <button
                         onClick={() => openEditUser(u)}
@@ -1030,6 +1220,396 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* ── TAB 4B: PAYSTACK & EMAIL INTEGRATIONS ───────────────── */}
+        {activeTab === 'integrations' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Paystack Account Configuration */}
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-5">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-200 shrink-0">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900">Paystack Payment Account</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Configure MoMo & card split payouts, platform fee, and settlement bank account.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${
+                    integrationStatus?.paystack_configured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {integrationStatus?.paystack_configured
+                    ? `${integrationStatus.paystack_mode} Ready`
+                    : 'Not Set'}
+                </span>
+              </div>
+
+              <form onSubmit={handleSavePaystack} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Paystack Public Key</label>
+                  <input
+                    type="text"
+                    value={paystackForm.public_key}
+                    onChange={(e) => setPaystackForm({ ...paystackForm, public_key: e.target.value })}
+                    placeholder="pk_live_... or pk_test_..."
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-purple-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">Paystack Secret Key</label>
+                    {integrationStatus?.paystack_secret_key_masked && (
+                      <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                        Saved: {integrationStatus.paystack_secret_key_masked}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      value={paystackForm.secret_key}
+                      onChange={(e) => setPaystackForm({ ...paystackForm, secret_key: e.target.value })}
+                      placeholder={
+                        integrationStatus?.paystack_configured
+                          ? 'Leave blank to keep existing secret key'
+                          : 'sk_live_... or sk_test_...'
+                      }
+                      className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Settlement Business Name</label>
+                    <input
+                      type="text"
+                      value={paystackForm.business_name}
+                      onChange={(e) => setPaystackForm({ ...paystackForm, business_name: e.target.value })}
+                      placeholder="AgroConnect Ghana Ltd"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Platform Commission (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="50"
+                      step="0.5"
+                      value={paystackForm.commission_percent}
+                      onChange={(e) => setPaystackForm({ ...paystackForm, commission_percent: e.target.value })}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Settlement Bank / MoMo</label>
+                    <input
+                      type="text"
+                      value={paystackForm.settlement_bank}
+                      onChange={(e) => setPaystackForm({ ...paystackForm, settlement_bank: e.target.value })}
+                      placeholder="e.g. GCB Bank / MTN MoMo"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700">Account Number</label>
+                      {integrationStatus?.paystack_account_number_masked && (
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {integrationStatus.paystack_account_number_masked}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={paystackForm.account_number}
+                      onChange={(e) => setPaystackForm({ ...paystackForm, account_number: e.target.value })}
+                      placeholder={integrationStatus?.paystack_account_number_masked ? 'Update number...' : '024... or bank acc'}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  <button
+                    type="submit"
+                    disabled={isSavingPaystack}
+                    className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Save className="w-4 h-4" />
+                    {isSavingPaystack ? 'Saving...' : 'Save Paystack Account'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTestPaystack}
+                    disabled={isTestingPaystack}
+                    className="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    {isTestingPaystack ? 'Verifying...' : 'Verify Key'}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* System & User Email Account Configuration */}
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-5">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center border border-purple-200 shrink-0">
+                    <Mail className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900">Email Account (SMTP & IMAP)</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Power OTP codes, order receipts, product alerts, and two-way user email inbox.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${
+                    integrationStatus?.email_configured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {integrationStatus?.email_configured ? 'SMTP Connected' : 'Setup Needed'}
+                </span>
+              </div>
+
+              {/* Quick Provider Presets */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-bold text-slate-500 mr-1">Quick Presets:</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEmailForm((prev) => ({
+                      ...prev,
+                      smtp_host: 'smtp.gmail.com',
+                      smtp_port: '465',
+                      imap_host: 'imap.gmail.com',
+                      imap_port: '993'
+                    }))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 hover:text-purple-700 font-semibold text-slate-700 transition-colors cursor-pointer"
+                >
+                  Gmail (SSL 465)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEmailForm((prev) => ({
+                      ...prev,
+                      smtp_host: 'smtp-relay.brevo.com',
+                      smtp_port: '2525',
+                      imap_host: '',
+                      imap_port: '993'
+                    }))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 hover:text-purple-700 font-semibold text-slate-700 transition-colors cursor-pointer"
+                >
+                  Brevo Relay (2525)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEmailForm((prev) => ({
+                      ...prev,
+                      smtp_host: 'smtp.zoho.com',
+                      smtp_port: '465',
+                      imap_host: 'imap.zoho.com',
+                      imap_port: '993'
+                    }))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 hover:text-purple-700 font-semibold text-slate-700 transition-colors cursor-pointer"
+                >
+                  Zoho Mail
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEmail} className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">SMTP Host (Outgoing)</label>
+                    <input
+                      type="text"
+                      value={emailForm.smtp_host}
+                      onChange={(e) => setEmailForm({ ...emailForm, smtp_host: e.target.value })}
+                      placeholder="smtp.gmail.com"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">SMTP Port</label>
+                    <input
+                      type="number"
+                      value={emailForm.smtp_port}
+                      onChange={(e) => setEmailForm({ ...emailForm, smtp_port: e.target.value })}
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Email Login Username</label>
+                    <input
+                      type="email"
+                      value={emailForm.smtp_user}
+                      onChange={(e) => setEmailForm({ ...emailForm, smtp_user: e.target.value })}
+                      placeholder="support@agroconnect.gh"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700">SMTP App Password</label>
+                      {integrationStatus?.smtp_password_configured && (
+                        <span className="text-[10px] font-bold text-emerald-700">Saved</span>
+                      )}
+                    </div>
+                    <input
+                      type="password"
+                      value={emailForm.smtp_password}
+                      onChange={(e) => setEmailForm({ ...emailForm, smtp_password: e.target.value })}
+                      placeholder={
+                        integrationStatus?.smtp_password_configured ? 'Keep existing password' : 'App password...'
+                      }
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">IMAP Host (Incoming Replies)</label>
+                    <input
+                      type="text"
+                      value={emailForm.imap_host}
+                      onChange={(e) => setEmailForm({ ...emailForm, imap_host: e.target.value })}
+                      placeholder="imap.gmail.com"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">IMAP Port</label>
+                    <input
+                      type="number"
+                      value={emailForm.imap_port}
+                      onChange={(e) => setEmailForm({ ...emailForm, imap_port: e.target.value })}
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Sender Display Name</label>
+                    <input
+                      type="text"
+                      value={emailForm.from_name}
+                      onChange={(e) => setEmailForm({ ...emailForm, from_name: e.target.value })}
+                      placeholder="AgroConnect Ghana"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">From Email Address</label>
+                    <input
+                      type="email"
+                      value={emailForm.from_email}
+                      onChange={(e) => setEmailForm({ ...emailForm, from_email: e.target.value })}
+                      placeholder="noreply@agroconnect.gh"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={emailForm.enabled}
+                    onChange={(e) => setEmailForm({ ...emailForm, enabled: e.target.checked })}
+                    className="rounded text-purple-600 focus:ring-purple-500"
+                  />
+                  <span className="font-semibold text-slate-700">
+                    Enable live outbound & inbound email dispatching
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap gap-2.5 pt-1">
+                  <button
+                    type="submit"
+                    disabled={isSavingEmail}
+                    className="flex-1 py-2.5 px-4 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Save className="w-4 h-4" />
+                    {isSavingEmail ? 'Saving...' : 'Save Email Account'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSyncEmails}
+                    disabled={isSyncingEmails}
+                    className="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isSyncingEmails ? 'animate-spin' : ''}`} />
+                    {isSyncingEmails ? 'Syncing...' : 'Sync Inbox'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Send Test Email Box */}
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <Server className="w-3.5 h-3.5 text-purple-600" />
+                  Send Verification Test Email
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={testEmailAddress}
+                    onChange={(e) => setTestEmailAddress(e.target.value)}
+                    placeholder="recipient@example.com"
+                    className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-purple-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTestEmail}
+                    disabled={isTestingEmail}
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {isTestingEmail ? 'Sending...' : 'Send Test'}
+                  </button>
+                </div>
+                {emailTestResult && (
+                  <div
+                    className={`p-3 rounded-xl text-[11px] leading-relaxed border ${
+                      emailTestResult.success
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
+                    }`}
+                  >
+                    {emailTestResult.message}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── MODAL: EDIT PRODUCT ──────────────────────────────────── */}
@@ -1235,18 +1815,14 @@ export const AdminPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Account Role</label>
-                  <select
-                    value={userForm.role}
-                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
-                    disabled={user?.id === editingUser.id}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold disabled:opacity-60"
-                  >
-                    <option value="buyer">Buyer</option>
-                    <option value="farmer">Farmer</option>
-                    <option value="transporter">Transporter</option>
-                    <option value="admin">Admin</option>
-                  </select>
+                  <label className="block text-slate-700 font-bold mb-1">Account Role (Locked)</label>
+                  <div className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-600 font-bold flex items-center gap-1.5 capitalize">
+                    <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{userForm.role}</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Roles are permanent and cannot be modified.
+                  </p>
                 </div>
               </div>
 

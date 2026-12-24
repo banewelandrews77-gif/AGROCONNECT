@@ -13,17 +13,30 @@ from app.schemas.payment import (
     PaymentVerifyResponse,
     PaymentSplitOut
 )
-from app.services.auth import get_current_user
+from app.services.auth import get_current_user, require_roles
 from app.services.paystack import paystack_service
+from app.services.email_service import get_effective_paystack_config
 from app.services.audit import log_audit
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
+
+@router.get("/config")
+def get_public_paystack_config(db: Session = Depends(get_db)):
+    """Returns non-secret Paystack checkout configuration for the frontend."""
+    cfg = get_effective_paystack_config(db)
+    return {
+        "public_key": cfg["public_key"],
+        "mode": cfg["mode"],
+        "configured": bool(cfg["secret_key"] and not cfg["secret_key"].startswith("sk_test_placeholder")),
+        "commission_percent": cfg["commission_percent"],
+        "currency": "GHS",
+    }
 
 @router.post("/initialize", response_model=PaymentInitializeResponse)
 async def initialize_payment(
     req: PaymentInitializeRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -41,11 +54,14 @@ async def initialize_payment(
         raise HTTPException(status_code=400, detail="Order has already been paid for")
 
     # Call Paystack initialization
-    init_data = await paystack_service.initialize_payment(
-        db=db,
-        order=order,
-        callback_url=req.callback_url
-    )
+    try:
+        init_data = await paystack_service.initialize_payment(
+            db=db,
+            order=order,
+            callback_url=req.callback_url
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
     client_ip = request.client.host if request.client else "unknown"
     log_audit(db, action="PAYMENT_INITIALIZED", user_id=current_user.id, resource=f"payment/{init_data['reference']}", details=f"Paystack transaction initialized for Order #{order.order_number}", ip_address=client_ip)
@@ -80,12 +96,18 @@ def get_payment_by_reference(
 async def verify_payment(
     reference: str,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     """
     Verifies payment server-side, confirms order, and settles farmer splits (PRD Section 11.5)
     """
+    payment = db.query(Payment).filter(Payment.reference == reference).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment record not found")
+    if current_user.role != "admin" and payment.order and payment.order.buyer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You are not authorized to verify this payment")
+
     result = await paystack_service.verify_transaction(db=db, reference=reference)
     if result.get("status") != "SUCCESSFUL":
         raise HTTPException(status_code=400, detail=result.get("message", "Payment verification unsuccessful"))
@@ -102,12 +124,26 @@ async def paystack_webhook(
     x_paystack_signature: Optional[str] = Header(None)
 ):
     """
-    Idempotent Paystack webhook handler validating HMAC SHA512 signature (PRD Section 11.5)
+    Idempotent Paystack webhook handler enforcing HMAC SHA512 signature verification (PRD Section 11.5)
     """
     raw_body = await request.body()
 
-    # Validate HMAC signature if in production
-    is_valid_signature = paystack_service.verify_webhook_signature(raw_body, x_paystack_signature or "")
+    # Strictly reject forged or unsigned webhooks before parsing or modifying order state
+    is_valid_signature = paystack_service.verify_webhook_signature(raw_body, x_paystack_signature or "", db=db)
+    if not is_valid_signature:
+        client_ip = request.client.host if request.client else "unknown"
+        log_audit(
+            db,
+            action="WEBHOOK_SIGNATURE_FAILED",
+            resource="payments/webhook",
+            ip_address=client_ip,
+            details="Rejected Paystack webhook with missing or invalid HMAC-SHA512 signature",
+            status="FAILED",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid webhook signature",
+        )
 
     try:
         payload = json.loads(raw_body.decode('utf-8'))

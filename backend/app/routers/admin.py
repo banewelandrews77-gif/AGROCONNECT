@@ -26,13 +26,28 @@ from app.models.live import (
 from app.schemas.user import UserOut, AdminUserUpdate
 from app.schemas.product import ProductOut, ProductUpdate, ProductApprovalUpdate
 from app.schemas.live import LiveStreamOut, LiveReportOut, LiveModerationAction
+from app.schemas.settings_email import (
+    PaystackIntegrationUpdate,
+    EmailIntegrationUpdate,
+    IntegrationStatusOut,
+    TestEmailRequest,
+)
 from app.schemas.audit import AuditLogOut
 from app.routers.products import format_product_out
 from app.routers.live import format_stream_out
 from app.services.live_manager import live_room_manager
+from app.services.email_service import (
+    get_effective_paystack_config,
+    get_effective_email_config,
+    set_setting_value,
+    mask_secret,
+    send_email_message,
+)
+from app.services.paystack import paystack_service
 from app.services.auth import require_roles
 from app.services.audit import log_audit
 from app.services.crypto import encrypt_value
+from app.services.security import canonical_role, get_client_ip
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
 
@@ -118,13 +133,24 @@ def update_user_details(
     if "full_name" in update_data and update_data["full_name"] is not None:
         target_user.full_name = update_data["full_name"].strip()
 
-    if "role" in update_data and update_data["role"]:
-        allowed_roles = {"buyer", "farmer", "transporter", "delivery_agent", "admin"}
-        if update_data["role"] not in allowed_roles:
-            raise HTTPException(status_code=400, detail="Invalid role specified")
-        if target_user.id == current_user.id and update_data["role"] != "admin":
-            raise HTTPException(status_code=400, detail="You cannot remove your own admin privileges")
-        target_user.role = update_data["role"]
+    if "role" in update_data and update_data["role"] is not None:
+        requested_role = str(update_data["role"]).strip().lower()
+        if requested_role and canonical_role(requested_role) != canonical_role(target_user.role):
+            log_audit(
+                db,
+                action="ROLE_CHANGE_BLOCKED",
+                user_id=current_user.id,
+                resource=f"user/{id}",
+                details=f"Blocked attempt to change role of {target_user.email} from {target_user.role} to {requested_role}",
+                ip_address=get_client_ip(request),
+                status="FAILED",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="User roles are permanent and cannot be changed. Maintain each user's assigned role.",
+            )
+        # Never overwrite role even when equivalent alias is sent
+        update_data.pop("role", None)
 
     if "phone_number" in update_data:
         phone = (update_data["phone_number"] or "").strip()
@@ -281,6 +307,30 @@ def update_product_approval(
     db.commit()
     db.refresh(product)
 
+    # Send approval/rejection notification email to farmer
+    try:
+        if product.farmer and product.farmer.user and product.farmer.user.email:
+            status_word = (
+                "approved and is now live on the marketplace"
+                if approval_in.approval_status == "APPROVED"
+                else "rejected" if approval_in.approval_status == "REJECTED" else "moved back to pending review"
+            )
+            send_email_message(
+                db=db,
+                recipient_email=product.farmer.user.email,
+                recipient_user_id=product.farmer.user_id,
+                sender_user_id=current_user.id,
+                subject=f"Listing {approval_in.approval_status.title()}: {product.name}",
+                body_text=(
+                    f"Hello {product.farmer.user.full_name},\n\n"
+                    f"Your produce listing '{product.name}' has been {status_word} by AGROCONNECT Admin.\n\n"
+                    f"Thank you for selling with AGROCONNECT Ghana."
+                ),
+                category="SYSTEM",
+            )
+    except Exception:
+        pass
+
     client_ip = request.client.host if request.client else "unknown"
     log_audit(
         db,
@@ -314,6 +364,31 @@ def admin_update_product(
 
     db.commit()
     db.refresh(product)
+
+    # Send approval/rejection notification email to farmer if approval status changed
+    updated_approval = update_data.get("approval_status")
+    try:
+        if updated_approval and product.farmer and product.farmer.user and product.farmer.user.email:
+            status_word = (
+                "approved and is now live on the marketplace"
+                if updated_approval == "APPROVED"
+                else "rejected" if updated_approval == "REJECTED" else "moved back to pending review"
+            )
+            send_email_message(
+                db=db,
+                recipient_email=product.farmer.user.email,
+                recipient_user_id=product.farmer.user_id,
+                sender_user_id=current_user.id,
+                subject=f"Listing {updated_approval.title()}: {product.name}",
+                body_text=(
+                    f"Hello {product.farmer.user.full_name},\n\n"
+                    f"Your produce listing '{product.name}' has been {status_word} by AGROCONNECT Admin.\n\n"
+                    f"Thank you for selling with AGROCONNECT Ghana."
+                ),
+                category="SYSTEM",
+            )
+    except Exception:
+        pass
 
     client_ip = request.client.host if request.client else "unknown"
     log_audit(db, action="ADMIN_PRODUCT_UPDATED", user_id=current_user.id, resource=f"product/{id}", details=f"Admin updated product '{product.name}'", ip_address=client_ip)
@@ -374,14 +449,19 @@ def change_user_role(
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    old_role = target_user.role
-    target_user.role = role
-    db.commit()
-
-    client_ip = request.client.host if request.client else "unknown"
-    log_audit(db, action="USER_ROLE_CHANGED", user_id=current_user.id, resource=f"user/{id}", details=f"Role changed from {old_role} to {role} for {target_user.email}", ip_address=client_ip)
-
-    return {"message": f"Role updated to {role}"}
+    log_audit(
+        db,
+        action="ROLE_CHANGE_BLOCKED",
+        user_id=current_user.id,
+        resource=f"user/{id}",
+        details=f"Blocked attempt to change role of {target_user.email} from {target_user.role} to {role}",
+        ip_address=get_client_ip(request),
+        status="FAILED",
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="User roles are permanent and cannot be changed. Maintain each user's assigned role.",
+    )
 
 @router.get("/audit-logs", response_model=List[AuditLogOut])
 def get_audit_logs(
@@ -591,3 +671,152 @@ def admin_toggle_farmer_live_suspension(
         ip_address=client_ip,
     )
     return {"farmer_id": farmer.id, "is_live_suspended": farmer.is_live_suspended}
+
+
+# ── PAYSTACK & SYSTEM EMAIL ACCOUNT INTEGRATIONS ───────────────────
+
+def _build_integration_status(db: Session) -> IntegrationStatusOut:
+    ps = get_effective_paystack_config(db)
+    em = get_effective_email_config(db)
+    return IntegrationStatusOut(
+        paystack_configured=ps["configured"],
+        paystack_mode=ps["mode"],
+        paystack_public_key=ps["public_key"],
+        paystack_secret_key_masked=mask_secret(ps["secret_key"]),
+        platform_commission_percent=ps["commission_percent"],
+        paystack_business_name=ps["business_name"],
+        paystack_settlement_bank=ps["settlement_bank"],
+        paystack_account_number_masked=mask_secret(ps["account_number"], 2, 4),
+        email_configured=em["configured"],
+        email_enabled=em["enabled"],
+        smtp_host=em["smtp_host"],
+        smtp_port=em["smtp_port"],
+        smtp_user=em["smtp_user"],
+        smtp_password_configured=bool(em["smtp_password"]),
+        imap_host=em["imap_host"],
+        imap_port=em["imap_port"],
+        emails_from_email=em["from_email"],
+        emails_from_name=em["from_name"],
+    )
+
+
+@router.get("/integrations", response_model=IntegrationStatusOut)
+def get_integrations_status(
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    return _build_integration_status(db)
+
+
+@router.put("/integrations/paystack", response_model=IntegrationStatusOut)
+def update_paystack_integration(
+    req: PaystackIntegrationUpdate,
+    request: Request,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    if req.public_key is not None:
+        set_setting_value(db, "paystack_public_key", req.public_key, is_secret=False, updated_by_id=current_user.id)
+    if req.secret_key is not None and req.secret_key.strip():
+        set_setting_value(db, "paystack_secret_key", req.secret_key, is_secret=True, updated_by_id=current_user.id)
+    if req.commission_percent is not None:
+        set_setting_value(db, "platform_commission_percent", str(req.commission_percent), is_secret=False, updated_by_id=current_user.id)
+    if req.business_name is not None:
+        set_setting_value(db, "paystack_business_name", req.business_name, is_secret=False, updated_by_id=current_user.id)
+    if req.settlement_bank is not None:
+        set_setting_value(db, "paystack_settlement_bank", req.settlement_bank, is_secret=False, updated_by_id=current_user.id)
+    if req.account_number is not None and req.account_number.strip():
+        set_setting_value(db, "paystack_account_number", req.account_number, is_secret=True, updated_by_id=current_user.id)
+
+    db.commit()
+
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        action="PAYSTACK_INTEGRATION_UPDATED",
+        user_id=current_user.id,
+        resource="integrations/paystack",
+        details="Admin updated Paystack account & settlement settings",
+        ip_address=client_ip,
+    )
+    return _build_integration_status(db)
+
+
+@router.post("/integrations/paystack/test")
+async def test_paystack_integration(
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    cfg = get_effective_paystack_config(db)
+    return await paystack_service.test_credentials(cfg["secret_key"])
+
+
+@router.put("/integrations/email", response_model=IntegrationStatusOut)
+def update_email_integration(
+    req: EmailIntegrationUpdate,
+    request: Request,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    if req.smtp_host is not None:
+        set_setting_value(db, "smtp_host", req.smtp_host, is_secret=False, updated_by_id=current_user.id)
+    if req.smtp_port is not None:
+        set_setting_value(db, "smtp_port", str(req.smtp_port), is_secret=False, updated_by_id=current_user.id)
+    if req.smtp_user is not None:
+        set_setting_value(db, "smtp_user", req.smtp_user, is_secret=False, updated_by_id=current_user.id)
+    if req.smtp_password is not None and req.smtp_password.strip():
+        set_setting_value(db, "smtp_password", req.smtp_password, is_secret=True, updated_by_id=current_user.id)
+    if req.imap_host is not None:
+        set_setting_value(db, "imap_host", req.imap_host, is_secret=False, updated_by_id=current_user.id)
+    if req.imap_port is not None:
+        set_setting_value(db, "imap_port", str(req.imap_port), is_secret=False, updated_by_id=current_user.id)
+    if req.from_email is not None:
+        set_setting_value(db, "emails_from_email", req.from_email, is_secret=False, updated_by_id=current_user.id)
+    if req.from_name is not None:
+        set_setting_value(db, "emails_from_name", req.from_name, is_secret=False, updated_by_id=current_user.id)
+    if req.enabled is not None:
+        set_setting_value(db, "email_enabled", "true" if req.enabled else "false", is_secret=False, updated_by_id=current_user.id)
+
+    db.commit()
+
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        action="EMAIL_INTEGRATION_UPDATED",
+        user_id=current_user.id,
+        resource="integrations/email",
+        details=f"Admin updated system email account ({req.smtp_user or 'existing'})",
+        ip_address=client_ip,
+    )
+    return _build_integration_status(db)
+
+
+@router.post("/integrations/email/test")
+def test_email_integration(
+    req: TestEmailRequest,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    res = send_email_message(
+        db=db,
+        recipient_email=req.recipient_email,
+        sender_user_id=current_user.id,
+        subject="AGROCONNECT Email Account Test Successful",
+        body_text=(
+            "Hello,\n\n"
+            "This is a verification email confirming that your AGROCONNECT SMTP email account "
+            "is connected and ready to deliver OTP verification codes, order receipts, and user messages."
+        ),
+        category="SYSTEM",
+        persist=True,
+    )
+    return {
+        "success": res["smtp_delivered"],
+        "status": res["status"],
+        "message": (
+            f"Test email delivered via SMTP to {req.recipient_email}!"
+            if res["smtp_delivered"]
+            else f"Saved to in-app mailbox ({res['status']}). {res['error_detail'] or ''}"
+        ),
+        "error_detail": res["error_detail"],
+    }

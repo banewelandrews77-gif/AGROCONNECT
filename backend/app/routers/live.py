@@ -1,14 +1,16 @@
+import os
 import time
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict
-from fastapi import APIRouter, Depends, HTTPException, status, Request, WebSocket, WebSocketDisconnect, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Request, WebSocket, WebSocketDisconnect, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db, SessionLocal
 from app.models.user import User
 from app.models.farmer import Farmer
 from app.models.product import Product
+from app.models.notification import Notification
 from app.models.live import (
     LiveStream,
     LiveStreamProduct,
@@ -29,6 +31,8 @@ from app.schemas.live import (
 from app.routers.products import format_product_out
 from app.services.auth import get_current_user, get_optional_current_user, require_roles
 from app.services.audit import log_audit
+from app.services.email_service import send_email_message
+from app.services.websocket import ws_manager
 from app.services.live_manager import (
     issue_stream_token,
     verify_stream_token,
@@ -179,16 +183,104 @@ def get_live_stream(stream_id: int, db: Session = Depends(get_db)):
     return format_stream_out(stream, db)
 
 
+def _resolve_frontend_base(request: Request) -> str:
+    origin = (request.headers.get("origin") or "").strip()
+    if origin.startswith("http://") or origin.startswith("https://"):
+        return origin.rstrip("/")
+    referer = (request.headers.get("referer") or "").strip()
+    if referer.startswith("http://") or referer.startswith("https://"):
+        parts = referer.split("/", 3)
+        if len(parts) >= 3:
+            return f"{parts[0]}//{parts[2]}"
+    return os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+
+
+def _build_live_email_content(
+    recipient_name: str,
+    farm_name: str,
+    stream_title: str,
+    live_url: str,
+) -> tuple[str, str]:
+    body_text = (
+        f"Hello {recipient_name},\n\n"
+        f"{farm_name} has just gone LIVE on AGROCONNECT!\n"
+        f"Stream: {stream_title}\n\n"
+        f"Click the link below to watch live and order fresh produce directly:\n"
+        f"{live_url}\n\n"
+        f"See fresh harvests in real time from the farm gate."
+    )
+    body_html = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>LIVE NOW: {farm_name}</title></head>
+<body style="font-family:Arial,sans-serif;background-color:#f8fafc;margin:0;padding:24px;color:#1e293b;">
+  <div style="max-width:560px;margin:0 auto;background-color:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+    <div style="background-color:#064e3b;padding:22px 24px;">
+      <h1 style="color:#ffffff;margin:0;font-size:20px;font-weight:800;">AGROCONNECT LIVE</h1>
+      <p style="color:#a7f3d0;margin:4px 0 0 0;font-size:12px;">Live Farm-to-Buyer Showcase</p>
+    </div>
+    <div style="padding:26px 24px;font-size:14px;">
+      <p style="margin:0 0 12px 0;">Hello <strong>{recipient_name}</strong>,</p>
+      <p style="margin:0 0 14px 0;line-height:1.6;">
+        <strong>{farm_name}</strong> is streaming live right now: <strong>{stream_title}</strong>.
+      </p>
+      <div style="margin:22px 0;text-align:center;">
+        <a href="{live_url}" style="display:inline-block;background-color:#dc2626;color:#ffffff;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:12px;font-size:14px;">
+          Watch Live Broadcast Now &rarr;
+        </a>
+      </div>
+      <p style="margin:14px 0 0 0;font-size:12px;color:#475569;word-break:break-all;">
+        Direct link: <a href="{live_url}" style="color:#059669;">{live_url}</a>
+      </p>
+    </div>
+  </div>
+</body>
+</html>"""
+    return body_text, body_html
+
+
+def _dispatch_live_emails_bg(
+    buyer_targets: List[Dict[str, object]],
+    farm_name: str,
+    stream_title: str,
+    live_url: str,
+):
+    """Background worker to email all registered buyers when a farmer starts a live stream."""
+    db = SessionLocal()
+    try:
+        for b in buyer_targets:
+            try:
+                body_text, body_html = _build_live_email_content(
+                    recipient_name=str(b["full_name"]),
+                    farm_name=farm_name,
+                    stream_title=stream_title,
+                    live_url=live_url,
+                )
+                send_email_message(
+                    db=db,
+                    recipient_email=str(b["email"]),
+                    recipient_user_id=int(b["id"]),
+                    subject=f"LIVE NOW: {farm_name} — {stream_title}",
+                    body_text=body_text,
+                    body_html=body_html,
+                    category="LIVE_ALERT",
+                )
+            except Exception:
+                pass
+    finally:
+        db.close()
+
+
 @router.post("/streams/{stream_id}/start", response_model=LiveTokenResponse)
 async def start_live_stream(
     stream_id: int,
     request: Request,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_roles(["farmer", "admin"])),
     db: Session = Depends(get_db),
 ):
     """
     LS-FR-002 & LS-FR-003: Validate host permissions, transition session to LIVE,
-    and issue short-lived host streaming credentials.
+    notify all registered buyers, and issue short-lived host streaming credentials.
     """
     stream = db.query(LiveStream).filter(LiveStream.id == stream_id).first()
     if not stream:
@@ -203,11 +295,83 @@ async def start_live_stream(
     if stream.status in ("ENDED", "TERMINATED"):
         raise HTTPException(status_code=400, detail=f"Cannot start a session that is already {stream.status}")
 
+    was_already_live = stream.status == "LIVE"
     stream.status = "LIVE"
     if not stream.started_at:
         stream.started_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(stream)
+
+    if not was_already_live:
+        farm_name = stream.farmer.farm_name if stream.farmer else current_user.full_name
+        buyers = db.query(User).filter(User.role == "buyer", User.is_active == True).all()
+        notif_title = f"🔴 {farm_name} is LIVE now!"
+        notif_link = f"/live?stream={stream.id}"
+        frontend_base = _resolve_frontend_base(request)
+        live_url = f"{frontend_base}{notif_link}"
+        notif_msg = f"{farm_name} just started a live broadcast: '{stream.title}'. Click to watch live!"
+
+        buyer_targets: List[Dict[str, object]] = []
+        for buyer in buyers:
+            db.add(
+                Notification(
+                    user_id=buyer.id,
+                    title=notif_title,
+                    message=notif_msg,
+                    link=notif_link,
+                )
+            )
+            if buyer.email:
+                buyer_targets.append(
+                    {"id": buyer.id, "email": buyer.email, "full_name": buyer.full_name}
+                )
+        db.commit()
+
+        # Real-time WebSocket push to connected buyers
+        for buyer in buyers:
+            await ws_manager.send_personal_message(
+                {
+                    "event": "live_stream_started",
+                    "stream_id": stream.id,
+                    "farm_name": farm_name,
+                    "title": stream.title,
+                    "link": notif_link,
+                    "url": live_url,
+                    "message": notif_msg,
+                },
+                buyer.id,
+            )
+
+        # Dispatch email notifications to all registered buyers
+        if buyer_targets:
+            if os.getenv("TESTING") == "true":
+                for b in buyer_targets:
+                    try:
+                        body_text, body_html = _build_live_email_content(
+                            recipient_name=str(b["full_name"]),
+                            farm_name=farm_name,
+                            stream_title=stream.title,
+                            live_url=live_url,
+                        )
+                        send_email_message(
+                            db=db,
+                            recipient_email=str(b["email"]),
+                            recipient_user_id=int(b["id"]),
+                            subject=f"LIVE NOW: {farm_name} — {stream.title}",
+                            body_text=body_text,
+                            body_html=body_html,
+                            category="LIVE_ALERT",
+                        )
+                    except Exception:
+                        pass
+            else:
+                background_tasks.add_task(
+                    _dispatch_live_emails_bg,
+                    buyer_targets,
+                    farm_name,
+                    stream.title,
+                    live_url,
+                )
 
     token, expires_at = issue_stream_token(
         stream_id=stream.id,

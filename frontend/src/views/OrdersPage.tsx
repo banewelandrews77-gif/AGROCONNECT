@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Layers, Star, Truck, CheckCircle2, AlertCircle, Clock, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../api';
 import { Order, OrderItem } from '../types';
@@ -10,6 +11,7 @@ import { useNavigate } from '../components/NavigationAdapter';
 
 export const OrdersPage: React.FC = () => {
   const { user } = useAuth();
+  const { clearCart } = useCart();
   const toast = useToast();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -47,6 +49,36 @@ export const OrdersPage: React.FC = () => {
       setIsLoading(false);
       setOrders([]);
     }
+  }, [user]);
+
+  // Auto-verify Paystack payment when redirected back to /orders?reference=...
+  useEffect(() => {
+    if (!user || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('reference') || params.get('trxref');
+    if (!ref) return;
+
+    const verifyRedirect = async () => {
+      try {
+        const verifyResult = await apiRequest<any>(`/payments/verify?reference=${encodeURIComponent(ref)}`, {
+          method: 'POST'
+        });
+        if (verifyResult.status === 'SUCCESSFUL') {
+          await clearCart().catch(() => {});
+          toast.success('Paystack payment confirmed! Your order is scheduled for dispatch.', 'Payment Verified');
+          fetchOrders();
+        } else {
+          toast.error(verifyResult.message || 'Payment verification unsuccessful');
+        }
+      } catch (err: any) {
+        toast.error(err.message || 'Payment verification failed');
+      } finally {
+        const cleanUrl = window.location.pathname;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    };
+
+    verifyRedirect();
   }, [user]);
 
   const handleOpenReview = (item: OrderItem, orderId: number) => {

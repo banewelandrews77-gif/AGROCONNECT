@@ -88,7 +88,8 @@ async def create_or_link_payment_account(
         sub_data = await paystack_service.create_farmer_subaccount(
             business_name=account_in.business_name,
             settlement_bank=account_in.settlement_bank,
-            account_number=account_in.account_number
+            account_number=account_in.account_number,
+            db=db
         )
         subaccount_code = sub_data.get("subaccount_code", f"ACCT_sub_{farmer.id}")
 

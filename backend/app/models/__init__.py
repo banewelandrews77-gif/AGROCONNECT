@@ -5,7 +5,7 @@ from app.models.product import Product
 from app.models.cart import CartItem
 from app.models.order import Order, OrderItem
 from app.models.payment import Payment, PaymentSplit, PaymentWebhookEvent
-from app.models.delivery import Delivery, LocationEvent
+from app.models.delivery import Delivery, DeliveryResponse, LocationEvent
 from app.models.review import Review
 from app.models.message import Conversation, Message
 from app.models.notification import Notification
@@ -18,6 +18,7 @@ from app.models.live import (
     LiveStreamViewer,
     LiveStreamReport,
 )
+from app.models.settings_email import PlatformSetting, EmailMessage
 
 __all__ = [
     "Base",
@@ -32,6 +33,7 @@ __all__ = [
     "PaymentSplit",
     "PaymentWebhookEvent",
     "Delivery",
+    "DeliveryResponse",
     "LocationEvent",
     "Review",
     "Conversation",
@@ -44,4 +46,6 @@ __all__ = [
     "LiveStreamComment",
     "LiveStreamViewer",
     "LiveStreamReport",
+    "PlatformSetting",
+    "EmailMessage",
 ]

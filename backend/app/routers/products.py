@@ -18,6 +18,11 @@ from app.models.live import LiveStreamProduct
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut, ProductApprovalUpdate
 from app.services.auth import get_current_user, get_optional_current_user, require_roles
 from app.services.audit import log_audit
+from app.services.security import (
+    ALLOWED_IMAGE_EXTENSIONS,
+    MAX_UPLOAD_BYTES,
+    verify_image_magic_bytes,
+)
 
 router = APIRouter(prefix="/products", tags=["Products"])
 
@@ -235,28 +240,38 @@ def delete_product(
 @router.post("/upload-image")
 async def upload_image(file: UploadFile = File(...)):
     """
-    Accepts direct image uploads from devices (mobile camera or gallery / desktop)
+    Accepts validated image uploads from devices with extension allowlist,
+    magic-byte inspection (blocking SVG/HTML/XSS payloads), and 5 MB limit.
     """
-    allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp"}
     ext = os.path.splitext(file.filename or "")[1].lower()
-    
-    # Check mime type or extension
-    if ext not in allowed_exts and not (file.content_type and file.content_type.startswith("image/")):
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid image format. Allowed formats: JPG, PNG, WebP, GIF, AVIF."
+            detail="Invalid image format. Allowed formats: JPG, PNG, WebP, GIF, BMP, AVIF."
         )
 
-    safe_basename = os.path.basename(file.filename or f"produce{ext or '.jpg'}").replace(" ", "_")
-    filename = f"{uuid.uuid4().hex}_{safe_basename}"
-    
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Image exceeds the maximum allowed size of 5 MB."
+        )
+    if not verify_image_magic_bytes(raw_bytes):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file failed image integrity verification."
+        )
+
+    # Pure random UUID filename eliminates path traversal and filename injection
+    filename = f"{uuid.uuid4().hex}{ext}"
+
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     filepath = os.path.join(settings.UPLOAD_DIR, filename)
 
     try:
         with open(filepath, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save image: {str(e)}")
+            buffer.write(raw_bytes)
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to save image securely.")
 
     return {"url": f"/uploads/{filename}"}

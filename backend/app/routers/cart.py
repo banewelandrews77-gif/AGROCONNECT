@@ -7,12 +7,12 @@ from app.models.user import User
 from app.models.cart import CartItem
 from app.models.product import Product
 from app.schemas.cart import CartItemCreate, CartItemUpdate, CartItemOut
-from app.services.auth import get_current_user
+from app.services.auth import require_roles
 
 router = APIRouter(prefix="/cart", tags=["Shopping Cart"])
 
 @router.get("")
-def get_cart(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_cart(current_user: User = Depends(require_roles(["buyer", "admin"])), db: Session = Depends(get_db)):
     items = db.query(CartItem).filter(CartItem.user_id == current_user.id).all()
     
     formatted_items = []
@@ -51,7 +51,7 @@ def get_cart(current_user: User = Depends(get_current_user), db: Session = Depen
 @router.post("/items")
 def add_to_cart(
     item_in: CartItemCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     product = db.query(Product).filter(Product.id == item_in.product_id).first()
@@ -99,7 +99,7 @@ def add_to_cart(
 def update_cart_item(
     id: int,
     item_in: CartItemUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     cart_item = db.query(CartItem).filter(CartItem.id == id, CartItem.user_id == current_user.id).first()
@@ -119,7 +119,7 @@ def update_cart_item(
 @router.delete("/items/{id}")
 def remove_cart_item(
     id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     cart_item = db.query(CartItem).filter(CartItem.id == id, CartItem.user_id == current_user.id).first()
@@ -132,7 +132,7 @@ def remove_cart_item(
 
 @router.delete("")
 def clear_cart(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     db.query(CartItem).filter(CartItem.user_id == current_user.id).delete()

@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database import engine
 from app.models import Base
+from app.services.security import SecurityHeadersMiddleware
 from app.routers import (
     auth,
     farmers,
@@ -18,7 +19,10 @@ from app.routers import (
     messages,
     recommendations,
     admin,
-    live
+    live,
+    emails,
+    notifications,
+    chatbot
 )
 
 # Auto-create database tables
@@ -49,13 +53,15 @@ def init_system_admin():
     from app.services.auth import get_password_hash
     db = SessionLocal()
     try:
+        admin_email = settings.ADMIN_BOOTSTRAP_EMAIL.strip().lower()
+        admin_password = settings.ADMIN_BOOTSTRAP_PASSWORD
         admin_user = db.query(User).filter(
-            (User.email == "admin@agroconnect.com") | (User.role == "admin")
+            (User.email == admin_email) | (User.role == "admin")
         ).first()
         if not admin_user:
             master_admin = User(
-                email="admin@agroconnect.com",
-                hashed_password=get_password_hash("admin123"),
+                email=admin_email,
+                hashed_password=get_password_hash(admin_password),
                 full_name="System Administrator",
                 phone_number="+233240000000",
                 role="admin",
@@ -64,7 +70,13 @@ def init_system_admin():
             )
             db.add(master_admin)
             db.commit()
-            print("System Administrator account bootstrapped: admin@agroconnect.com / admin123")
+            if admin_password == "admin123":
+                print(
+                    f"WARNING: System admin bootstrapped ({admin_email}) with default password. "
+                    "Set ADMIN_BOOTSTRAP_PASSWORD in production environment."
+                )
+            else:
+                print(f"System Administrator account bootstrapped: {admin_email}")
     except Exception as e:
         db.rollback()
         print(f"Error bootstrapping system admin: {e}")
@@ -79,14 +91,24 @@ app = FastAPI(
     description="Takoradi Technical University - Final Year Computer Science Project: AGROCONNECT Backend API"
 )
 
-# Enable CORS for frontend clients
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# HTTP Security Headers Middleware
+app.add_middleware(SecurityHeadersMiddleware)
+
+# Strict CORS configuration (no wildcard origins with credentials)
+configured_origins = [
+    origin.strip()
+    for origin in settings.ALLOWED_ORIGINS.split(",")
+    if origin.strip() and origin.strip() != "*"
+]
+cors_kwargs = {
+    "allow_origins": configured_origins,
+    "allow_credentials": True,
+    "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    "allow_headers": ["Authorization", "Content-Type", "Accept", "X-Requested-With"],
+}
+if settings.ENVIRONMENT.lower() != "production":
+    cors_kwargs["allow_origin_regex"] = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 # Mount uploads directory for static product images
 if os.path.exists(settings.UPLOAD_DIR):
@@ -105,6 +127,9 @@ app.include_router(messages.router, prefix=settings.API_V1_STR)
 app.include_router(recommendations.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
 app.include_router(live.router, prefix=settings.API_V1_STR)
+app.include_router(emails.router, prefix=settings.API_V1_STR)
+app.include_router(notifications.router, prefix=settings.API_V1_STR)
+app.include_router(chatbot.router, prefix=settings.API_V1_STR)
 
 @app.get("/")
 def root():

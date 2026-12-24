@@ -35,6 +35,7 @@ export interface Farmer {
   location: string;
   business_description?: string;
   profile_image?: string;
+  is_live_suspended?: boolean;
   payment_account?: FarmerPaymentAccount;
 }
 
@@ -123,16 +124,26 @@ export interface LocationEvent {
   timestamp: string;
 }
 
+export interface DeliveryFarmerContact {
+  farmer_id: number;
+  farm_name: string;
+  farmer_name?: string;
+  phone?: string;
+  email?: string;
+  location?: string;
+}
+
 export interface Delivery {
   id: number;
   order_id: number;
+  order_number?: string;
   delivery_agent_id?: number;
   delivery_agent_name?: string;
   delivery_agent_phone?: string;
   transporter_id?: number;
   transporter_name?: string;
   transporter_phone?: string;
-  status: 'ASSIGNED' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
+  status: 'ASSIGNED' | 'ACCEPTED' | 'DECLINED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED';
   pickup_location: string;
   delivery_location: string;
   current_lat?: number;
@@ -141,6 +152,15 @@ export interface Delivery {
   assigned_at?: string;
   delivered_at?: string;
   updated_at?: string;
+  buyer_name?: string;
+  buyer_phone?: string;
+  buyer_email?: string;
+  farmer_name?: string;
+  farmer_phone?: string;
+  farmer_location?: string;
+  farmer_contacts?: DeliveryFarmerContact[];
+  my_response?: 'ACCEPTED' | 'DECLINED' | null;
+  declined_count?: number;
   location_events: LocationEvent[];
   order?: Order;
 }
@@ -250,5 +270,54 @@ export interface LiveReport {
   moderator_id?: number;
   resolution_notes?: string;
   resolved_at?: string;
+  created_at?: string;
+}
+
+export interface IntegrationStatus {
+  paystack_configured: boolean;
+  paystack_mode: string;
+  paystack_public_key: string;
+  paystack_secret_key_masked: string;
+  platform_commission_percent: number;
+  paystack_business_name: string;
+  paystack_settlement_bank: string;
+  paystack_account_number_masked: string;
+  email_configured: boolean;
+  email_enabled: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_password_configured: boolean;
+  imap_host: string;
+  imap_port: number;
+  emails_from_email: string;
+  emails_from_name: string;
+}
+
+export interface EmailMessageItem {
+  id: number;
+  sender_user_id?: number;
+  recipient_user_id?: number;
+  sender_email: string;
+  recipient_email: string;
+  sender_name?: string;
+  recipient_name?: string;
+  subject: string;
+  body_text: string;
+  direction: 'OUTBOUND' | 'INBOUND';
+  category: string;
+  status: string;
+  is_read: boolean;
+  error_detail?: string;
+  created_at?: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  user_id: number;
+  title: string;
+  message: string;
+  link?: string;
+  is_read: boolean;
   created_at?: string;
 }

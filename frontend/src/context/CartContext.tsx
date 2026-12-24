@@ -17,6 +17,7 @@ interface CartContextType {
   clearCart: () => Promise<void>;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
+  canPurchase: boolean;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -28,8 +29,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [totalGhs, setTotalGhs] = useState<number>(0);
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
 
+  const canPurchase = !user || user.role === 'buyer' || user.role === 'admin';
+  const canUseCartApi = Boolean(user && (user.role === 'buyer' || user.role === 'admin'));
+
   const fetchCart = useCallback(async () => {
-    if (!user) {
+    if (!canUseCartApi) {
       setItems([]);
       setTotalPesewas(0);
       setTotalGhs(0);
@@ -48,13 +52,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (error) {
       console.error('Failed to fetch cart:', error);
     }
-  }, [user]);
+  }, [canUseCartApi]);
 
   useEffect(() => {
     fetchCart();
   }, [fetchCart]);
 
+  const assertCanPurchase = () => {
+    if (user && !canPurchase) {
+      throw new Error('Only Buyer and Admin accounts are permitted to purchase products.');
+    }
+  };
+
   const addToCart = async (productId: number, quantity: number = 1) => {
+    assertCanPurchase();
     await apiRequest('/cart/items', {
       method: 'POST',
       body: JSON.stringify({ product_id: productId, quantity })
@@ -102,7 +113,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         removeFromCart,
         clearCart,
         isCartOpen,
-        setIsCartOpen
+        setIsCartOpen,
+        canPurchase
       }}
     >
       {children}

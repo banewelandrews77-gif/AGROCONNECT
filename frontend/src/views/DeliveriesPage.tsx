@@ -17,7 +17,12 @@ import {
   RotateCcw,
   Check,
   UserCheck,
-  PackageCheck
+  PackageCheck,
+  Phone,
+  Mail,
+  Store,
+  User as UserIcon,
+  XCircle
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -52,6 +57,16 @@ export const DeliveriesPage: React.FC = () => {
   const [isLocating, setIsLocating] = useState(false);
   const [filterRegion, setFilterRegion] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [respondingId, setRespondingId] = useState<number | null>(null);
+
+  const isTransporterOrAdmin =
+    user?.role === 'delivery_agent' || user?.role === 'transporter' || user?.role === 'admin';
+
+  const getRequestedDeliveryId = (): number | null => {
+    if (typeof window === 'undefined') return null;
+    const param = new URLSearchParams(window.location.search).get('delivery_id');
+    return param && !Number.isNaN(Number(param)) ? Number(param) : null;
+  };
 
   const fetchDeliveries = async () => {
     setIsLoading(true);
@@ -59,6 +74,14 @@ export const DeliveriesPage: React.FC = () => {
       const data = await apiRequest<Delivery[]>('/deliveries');
       const safeDeliveries = Array.isArray(data) ? data : [];
       setDeliveries(safeDeliveries);
+      const requestedId = getRequestedDeliveryId();
+      if (requestedId) {
+        const requestedMatch = safeDeliveries.find((d) => d.id === requestedId);
+        if (requestedMatch) {
+          setSelectedDelivery(requestedMatch);
+          return;
+        }
+      }
       if (safeDeliveries.length > 0 && !selectedDelivery) {
         setSelectedDelivery(safeDeliveries[0]);
       }
@@ -91,7 +114,36 @@ export const DeliveriesPage: React.FC = () => {
     return () => clearInterval(pollTimer);
   }, []);
 
+  const handleRespondDelivery = async (deliveryId: number, decision: 'ACCEPT' | 'DECLINE') => {
+    setRespondingId(deliveryId);
+    try {
+      const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/respond`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          reason: decision === 'DECLINE' ? 'Declined from Transporter Hub' : undefined
+        })
+      });
+      setSelectedDelivery(updated);
+      await fetchDeliveries();
+      toast.success(
+        decision === 'ACCEPT'
+          ? 'Delivery accepted! Buyer and dispatch status updated.'
+          : 'Delivery offer declined.',
+        decision === 'ACCEPT' ? 'Dispatch Accepted' : 'Dispatch Declined'
+      );
+    } catch (err: any) {
+      toast.error(err.message || `Failed to ${decision.toLowerCase()} delivery`);
+    } finally {
+      setRespondingId(null);
+    }
+  };
+
   const handleUpdateStatus = async (deliveryId: number, nextStatus: string) => {
+    if (nextStatus === 'ACCEPTED') {
+      await handleRespondDelivery(deliveryId, 'ACCEPT');
+      return;
+    }
     try {
       const updated = await apiRequest<Delivery>(`/deliveries/${deliveryId}/status`, {
         method: 'PUT',
@@ -194,8 +246,9 @@ export const DeliveriesPage: React.FC = () => {
 
     const statusMatch =
       statusFilter === 'ALL' ||
-      (statusFilter === 'ACTIVE' && d.status !== 'DELIVERED') ||
-      (statusFilter === 'DELIVERED' && d.status === 'DELIVERED');
+      (statusFilter === 'ACTIVE' && d.status !== 'DELIVERED' && d.status !== 'DECLINED') ||
+      (statusFilter === 'DELIVERED' && d.status === 'DELIVERED') ||
+      (statusFilter === 'DECLINED' && (d.status === 'DECLINED' || d.my_response === 'DECLINED'));
 
     return regionMatch && statusMatch;
   });
@@ -276,43 +329,196 @@ export const DeliveriesPage: React.FC = () => {
           </div>
 
           <div className="rounded-2xl overflow-hidden border border-slate-200">
-            <DeliveryMap delivery={selectedDelivery} />
+            <DeliveryMap
+              currentLat={selectedDelivery?.current_lat}
+              currentLng={selectedDelivery?.current_lng}
+              locationName={selectedDelivery?.notes}
+              status={selectedDelivery?.status || 'ASSIGNED'}
+              pickupLocation={selectedDelivery?.pickup_location}
+              deliveryLocation={selectedDelivery?.delivery_location}
+              locationEvents={selectedDelivery?.location_events || []}
+            />
           </div>
 
           {/* Quick GPS Action Controls */}
           {selectedDelivery && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleBroadcastDeviceGps(selectedDelivery.id)}
-                  disabled={isLocating}
-                  className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-transform active:scale-95 disabled:bg-slate-300 cursor-pointer shadow-xs"
-                >
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>{isLocating ? 'Acquiring GPS...' : 'Broadcast Device GPS'}</span>
-                </button>
+            <>
+              {/* Active Dispatch Farmer & Buyer Contact Bar */}
+              {(selectedDelivery.farmer_contacts?.length ||
+                selectedDelivery.farmer_name ||
+                selectedDelivery.farmer_phone ||
+                selectedDelivery.buyer_name ||
+                selectedDelivery.buyer_phone) && (
+                <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
+                  <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/70 p-3 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Farmer Contact{selectedDelivery.farmer_contacts && selectedDelivery.farmer_contacts.length > 1 ? 's' : ''} (Pickup)</span>
+                    </div>
+                    {selectedDelivery.farmer_contacts && selectedDelivery.farmer_contacts.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {selectedDelivery.farmer_contacts.map((fc) => (
+                          <div key={fc.farmer_id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 truncate">
+                                {fc.farm_name}
+                                {fc.farmer_name && fc.farmer_name !== fc.farm_name ? ` (${fc.farmer_name})` : ''}
+                              </div>
+                              {fc.location && (
+                                <div className="text-[11px] text-slate-600 truncate">{fc.location}</div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {fc.phone && (
+                                <a
+                                  href={`tel:${fc.phone}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-xs"
+                                >
+                                  <Phone className="w-3 h-3" />
+                                  <span>{fc.phone}</span>
+                                </a>
+                              )}
+                              {fc.email && (
+                                <a
+                                  href={`mailto:${fc.email}`}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 font-semibold text-[11px]"
+                                  title={fc.email}
+                                >
+                                  <Mail className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Email</span>
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">{selectedDelivery.farmer_name || 'Local Farm Seller'}</div>
+                          <div className="text-[11px] text-slate-600">{selectedDelivery.farmer_location || selectedDelivery.pickup_location}</div>
+                        </div>
+                        {selectedDelivery.farmer_phone && (
+                          <a
+                            href={`tel:${selectedDelivery.farmer_phone}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>{selectedDelivery.farmer_phone}</span>
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
-                <button
-                  onClick={() => handleSimulateLiveDrive(selectedDelivery.id)}
-                  disabled={isSimulating}
-                  className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-2 rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>{isSimulating ? 'Simulating Drive...' : 'Test Run Route'}</span>
-                </button>
-              </div>
-
-              {/* Status transition button */}
-              {getNextAction(selectedDelivery.status) && (
-                <button
-                  onClick={() => handleUpdateStatus(selectedDelivery.id, getNextAction(selectedDelivery.status)!.next)}
-                  className={`inline-flex items-center gap-1.5 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-xs transition-transform active:scale-95 cursor-pointer ${getNextAction(selectedDelivery.status)!.color}`}
-                >
-                  <span>{getNextAction(selectedDelivery.status)!.label}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+                  <div className="rounded-2xl bg-blue-50/70 border border-blue-200/70 p-3 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-800">
+                      <UserIcon className="w-3.5 h-3.5" />
+                      <span>Buyer Contact (Drop-off)</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{selectedDelivery.buyer_name || 'Buyer'}</div>
+                        <div className="text-[11px] text-slate-600 truncate">{selectedDelivery.delivery_location}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {selectedDelivery.buyer_phone && (
+                          <a
+                            href={`tel:${selectedDelivery.buyer_phone}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-xs"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>{selectedDelivery.buyer_phone}</span>
+                          </a>
+                        )}
+                        {selectedDelivery.buyer_email && (
+                          <a
+                            href={`mailto:${selectedDelivery.buyer_email}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-800 font-semibold text-[11px]"
+                            title={selectedDelivery.buyer_email}
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span className="hidden sm:inline">Email</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               )}
-            </div>
+
+              {/* Transporter Accept / Decline Offer Banner (After Buyer Payment) */}
+              {isTransporterOrAdmin && selectedDelivery.status === 'ASSIGNED' && (
+                <div className="mt-3 p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-extrabold text-amber-950">
+                      {selectedDelivery.my_response === 'DECLINED'
+                        ? 'You declined this offer (still open to other drivers)'
+                        : 'New Paid Order — Will you accept to deliver these items to the buyer?'}
+                    </div>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      Review the farmer pickup and buyer drop-off contacts above, then choose Accept or Decline.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={respondingId === selectedDelivery.id}
+                      onClick={() => handleRespondDelivery(selectedDelivery.id, 'ACCEPT')}
+                      className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Accept Delivery</span>
+                    </button>
+                    {selectedDelivery.my_response !== 'DECLINED' && (
+                      <button
+                        type="button"
+                        disabled={respondingId === selectedDelivery.id}
+                        onClick={() => handleRespondDelivery(selectedDelivery.id, 'DECLINE')}
+                        className="inline-flex items-center gap-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-bold px-3.5 py-2 rounded-xl text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Decline</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleBroadcastDeviceGps(selectedDelivery.id)}
+                    disabled={isLocating}
+                    className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs transition-transform active:scale-95 disabled:bg-slate-300 cursor-pointer shadow-xs"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>{isLocating ? 'Acquiring GPS...' : 'Broadcast Device GPS'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleSimulateLiveDrive(selectedDelivery.id)}
+                    disabled={isSimulating}
+                    className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-2 rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{isSimulating ? 'Simulating Drive...' : 'Test Run Route'}</span>
+                  </button>
+                </div>
+
+                {/* Status transition button (hidden on ASSIGNED when Accept/Decline banner handles it for drivers) */}
+                {getNextAction(selectedDelivery.status) &&
+                  !(isTransporterOrAdmin && selectedDelivery.status === 'ASSIGNED') && (
+                  <button
+                    onClick={() => handleUpdateStatus(selectedDelivery.id, getNextAction(selectedDelivery.status)!.next)}
+                    className={`inline-flex items-center gap-1.5 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-xs transition-transform active:scale-95 cursor-pointer ${getNextAction(selectedDelivery.status)!.color}`}
+                  >
+                    <span>{getNextAction(selectedDelivery.status)!.label}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </div>
 
@@ -320,7 +526,7 @@ export const DeliveriesPage: React.FC = () => {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 scrollbar-none">
             <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 shadow-xs shrink-0">
-              {['ALL', 'ACTIVE', 'DELIVERED'].map((st) => (
+              {['ALL', 'ACTIVE', 'DELIVERED', 'DECLINED'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
@@ -330,7 +536,13 @@ export const DeliveriesPage: React.FC = () => {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {st === 'ALL' ? 'All Dispatches' : st === 'ACTIVE' ? 'In Progress' : 'Delivered'}
+                  {st === 'ALL'
+                    ? 'All Dispatches'
+                    : st === 'ACTIVE'
+                    ? 'In Progress'
+                    : st === 'DELIVERED'
+                    ? 'Delivered'
+                    : 'Declined'}
                 </button>
               ))}
             </div>
@@ -388,9 +600,9 @@ export const DeliveriesPage: React.FC = () => {
                       <span className="font-mono text-xs font-extrabold text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded-lg">
                         Dispatch #{del.id}
                       </span>
-                      {del.order?.order_number && (
+                      {(del.order_number || del.order?.order_number) && (
                         <span className="text-xs font-semibold text-slate-500">
-                          (Order {del.order.order_number})
+                          (Order {del.order_number || del.order?.order_number})
                         </span>
                       )}
                     </div>
@@ -398,12 +610,16 @@ export const DeliveriesPage: React.FC = () => {
                       className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
                         del.status === 'DELIVERED'
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : del.status === 'DECLINED' || del.my_response === 'DECLINED'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
                           : del.status === 'IN_TRANSIT'
                           ? 'bg-amber-50 text-amber-800 border border-amber-200'
                           : 'bg-blue-50 text-blue-700 border border-blue-200'
                       }`}
                     >
-                      {del.status}
+                      {del.my_response === 'DECLINED' && del.status === 'ASSIGNED'
+                        ? 'DECLINED BY YOU'
+                        : del.status}
                     </span>
                   </div>
 
@@ -411,17 +627,51 @@ export const DeliveriesPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div className="flex items-start gap-2 bg-emerald-50/50 p-2.5 rounded-xl border border-emerald-100/60">
                       <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-[10px] font-bold text-emerald-900 uppercase">Farm Gate Pickup</div>
                         <div className="text-slate-800 font-medium truncate">{del.pickup_location}</div>
+                        {(del.farmer_name || del.farmer_phone) && (
+                          <div className="mt-1.5 pt-1.5 border-t border-emerald-200/60 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                            <span className="font-bold text-emerald-900 truncate">
+                              {del.farmer_name || 'Farmer'}
+                            </span>
+                            {del.farmer_phone && (
+                              <a
+                                href={`tel:${del.farmer_phone}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"
+                              >
+                                <Phone className="w-3 h-3" />
+                                {del.farmer_phone}
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-start gap-2 bg-blue-50/50 p-2.5 rounded-xl border border-blue-100/60">
                       <Navigation className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-[10px] font-bold text-blue-900 uppercase">Buyer Doorstep</div>
                         <div className="text-slate-800 font-medium truncate">{del.delivery_location}</div>
+                        {(del.buyer_name || del.buyer_phone) && (
+                          <div className="mt-1.5 pt-1.5 border-t border-blue-200/60 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                            <span className="font-bold text-blue-900 truncate">
+                              {del.buyer_name || 'Buyer'}
+                            </span>
+                            {del.buyer_phone && (
+                              <a
+                                href={`tel:${del.buyer_phone}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline"
+                              >
+                                <Phone className="w-3 h-3" />
+                                {del.buyer_phone}
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -449,8 +699,37 @@ export const DeliveriesPage: React.FC = () => {
                     })}
                   </div>
 
-                  {/* Transporter Quick Transition Button */}
-                  {nextAct && (
+                  {/* Transporter Quick Accept / Decline or Stage Transition */}
+                  {isTransporterOrAdmin && del.status === 'ASSIGNED' ? (
+                    <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+                      {del.my_response !== 'DECLINED' && (
+                        <button
+                          type="button"
+                          disabled={respondingId === del.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRespondDelivery(del.id, 'DECLINE');
+                          }}
+                          className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-3 py-1.5 rounded-xl text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Decline</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={respondingId === del.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRespondDelivery(del.id, 'ACCEPT');
+                        }}
+                        className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs transition-transform active:scale-95 cursor-pointer shadow-xs disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Accept Delivery</span>
+                      </button>
+                    </div>
+                  ) : nextAct ? (
                     <div className="pt-2 flex justify-end">
                       <button
                         onClick={(e) => {
@@ -463,7 +742,7 @@ export const DeliveriesPage: React.FC = () => {
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               );
             })

@@ -15,7 +15,7 @@ interface CheckoutModalProps {
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose }) => {
-  const { items, totalGhs, totalPesewas, clearCart } = useCart();
+  const { items, totalGhs, totalPesewas, clearCart, canPurchase } = useCart();
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -37,6 +37,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
   // Step 1: Create Order & derive splits
   const handleProceedToPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (user && !canPurchase) {
+      setErrorMsg('Only Buyer and Admin accounts are permitted to purchase products.');
+      return;
+    }
     setLoading(true);
     setErrorMsg('');
 
@@ -244,26 +248,71 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose })
                 </div>
               </div>
 
-              {/* Total Card */}
-              <div className="p-4 bg-slate-900 text-white rounded-2xl flex items-center justify-between">
-                <div>
-                  <div className="text-xs text-slate-400">Paystack Transaction Reference</div>
-                  <div className="font-mono text-xs text-emerald-400 font-semibold">{paymentInit.reference}</div>
-                  <div className="text-base font-extrabold mt-1">Total: GH₵ {paymentInit.amount_ghs.toFixed(2)}</div>
-                </div>
+              {/* Total Card & Paystack Action */}
+              {(() => {
+                const isLiveGateway = Boolean(
+                  paymentInit.authorization_url && !paymentInit.authorization_url.includes('paystack_ref=')
+                );
+                return (
+                  <div className="space-y-3">
+                    <div className="p-4 bg-slate-900 text-white rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs text-slate-400">Paystack Transaction Reference</div>
+                        <div className="font-mono text-xs text-emerald-400 font-semibold">{paymentInit.reference}</div>
+                        <div className="text-base font-extrabold mt-1">Total: GH₵ {paymentInit.amount_ghs.toFixed(2)}</div>
+                      </div>
 
-                <button
-                  onClick={handleVerifyAndConfirmPayment}
-                  disabled={loading}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2.5 px-5 rounded-xl shadow-md text-xs flex items-center gap-2 transition-colors disabled:bg-slate-700"
-                >
-                  {loading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                  ) : (
-                    'Confirm Paystack Payment'
-                  )}
-                </button>
-              </div>
+                      {isLiveGateway ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            window.location.href = paymentInit.authorization_url;
+                          }}
+                          className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-3 px-5 rounded-xl shadow-md text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <span>Pay Now on Paystack (MoMo / Card)</span>
+                          <ExternalLink className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleVerifyAndConfirmPayment}
+                          disabled={loading}
+                          className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2.5 px-5 rounded-xl shadow-md text-xs flex items-center justify-center gap-2 transition-colors disabled:bg-slate-700 cursor-pointer"
+                        >
+                          {loading ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+                          ) : (
+                            'Confirm Sandbox Payment'
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {isLiveGateway && (
+                      <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <a
+                          href={paymentInit.authorization_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-emerald-700 font-bold hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Open Paystack in new tab</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={handleVerifyAndConfirmPayment}
+                          disabled={loading}
+                          className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          {loading ? 'Verifying...' : 'Already Paid? Verify Payment'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

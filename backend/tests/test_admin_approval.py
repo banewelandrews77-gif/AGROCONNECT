@@ -90,12 +90,11 @@ def test_admin_edit_and_remove_user(client, admin_token, db_session, test_users)
     db_session.commit()
     db_session.refresh(temp_user)
 
-    # Admin edits user
+    # Admin edits non-role details cleanly (without changing role)
     edit_res = client.put(
         f"/api/admin/users/{temp_user.id}",
         json={
-            "full_name": "Updated Temp Transporter",
-            "role": "transporter",
+            "full_name": "Updated Temp Buyer",
             "location": "Accra",
             "phone_number": "0241234567",
             "is_verified": True
@@ -104,11 +103,27 @@ def test_admin_edit_and_remove_user(client, admin_token, db_session, test_users)
     )
     assert edit_res.status_code == 200
     updated = edit_res.json()
-    assert updated["full_name"] == "Updated Temp Transporter"
-    assert updated["role"] == "transporter"
+    assert updated["full_name"] == "Updated Temp Buyer"
+    assert updated["role"] == "buyer"
     assert updated["location"] == "Accra"
     assert updated["phone_number"] == "0241234567"
     assert updated["is_verified"] is True
+
+    # Admin CANNOT change a user's role
+    role_attempt = client.put(
+        f"/api/admin/users/{temp_user.id}",
+        json={"role": "transporter"},
+        headers=admin_headers
+    )
+    assert role_attempt.status_code == 403
+    assert "permanent" in role_attempt.json()["detail"].lower()
+
+    role_endpoint_attempt = client.put(
+        f"/api/admin/users/{temp_user.id}/role?role=farmer",
+        headers=admin_headers
+    )
+    assert role_endpoint_attempt.status_code == 403
+    assert "permanent" in role_endpoint_attempt.json()["detail"].lower()
 
     # Admin cannot remove their own account
     admin_id = test_users["admin"].id

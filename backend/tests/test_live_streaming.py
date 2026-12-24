@@ -47,10 +47,35 @@ def test_live_stream_full_lifecycle_and_purchase_handoff(
     assert verify_stream_token(host_cred["token"] + "tamper", expected_stream_id=stream_id) is None
     assert verify_stream_token(host_cred["token"], expected_stream_id=stream_id + 999) is None
 
-    # 3. Buyer discovers LIVE streams (LS-FR-005)
+    # 3. Buyer discovers LIVE streams (LS-FR-005) and receives in-app + email live notification
     disc_res = client.get("/api/live/streams")
     assert disc_res.status_code == 200
     assert any(s["id"] == stream_id and s["status"] == "LIVE" for s in disc_res.json())
+
+    buyer_notifs = client.get("/api/notifications", headers=buyer_headers)
+    assert buyer_notifs.status_code == 200
+    live_notifs = [
+        n for n in buyer_notifs.json()
+        if n["link"] == f"/live?stream={stream_id}" and not n["is_read"]
+    ]
+    assert len(live_notifs) >= 1
+    assert "LIVE" in live_notifs[0]["title"]
+
+    # Mark notification read
+    mark_res = client.put(f"/api/notifications/{live_notifs[0]['id']}/read", headers=buyer_headers)
+    assert mark_res.status_code == 200
+    assert mark_res.json()["is_read"] is True
+
+    # Buyer also received live broadcast email alert with full clickable redirect link
+    buyer_emails = client.get("/api/emails/inbox?box=inbox", headers=buyer_headers)
+    assert buyer_emails.status_code == 200
+    live_emails = [
+        e for e in buyer_emails.json()
+        if e["category"] == "LIVE_ALERT" and stream["title"] in e["subject"]
+    ]
+    assert len(live_emails) >= 1
+    assert f"/live?stream={stream_id}" in live_emails[0]["body_text"]
+    assert "http" in live_emails[0]["body_text"]
 
     # 4. Buyer joins as audience-only viewer (LS-FR-004)
     join_res = client.post(f"/api/live/streams/{stream_id}/join", headers=buyer_headers)

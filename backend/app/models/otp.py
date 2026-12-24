@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
-import random
+import hmac
+import secrets
 from sqlalchemy import Column, Integer, String, Boolean, DateTime
 from app.database import Base
 
@@ -16,8 +17,10 @@ class OTPVerification(Base):
 
     @classmethod
     def generate_otp(cls, length: int = 6) -> str:
-        # Cryptographically pseudo-random 6-digit OTP code
-        return f"{random.randint(100000, 999999)}"
+        # Cryptographically secure 6-digit OTP code (CSPRNG)
+        upper = 10 ** length
+        lower = 10 ** (length - 1)
+        return f"{secrets.randbelow(upper - lower) + lower}"
 
     @classmethod
     def create_otp_record(cls, identifier: str, purpose: str = "registration", validity_minutes: int = 10):
@@ -37,4 +40,6 @@ class OTPVerification(Base):
         expiry = self.expires_at
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        return self.otp_code == code.strip() and now <= expiry
+        if now > expiry:
+            return False
+        return hmac.compare_digest(str(self.otp_code), str(code or "").strip())

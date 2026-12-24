@@ -27,3 +27,21 @@ frontend/.next/
 frontend-vite-backup/
 next-env.d.ts
 frontend/next-env.d.ts
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Local dev TLS certs
+.certs/
+mobile_flutter/.certs/
+
+# Flutter build & TS cache
+mobile_flutter/build/
+mobile_flutter/.dart_tool/
+*.tsbuildinfo

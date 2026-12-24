@@ -1,15 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight } from 'lucide-react';
+import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, ShieldAlert } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
 import { CheckoutModal } from './CheckoutModal';
 
 export const CartDrawer: React.FC = () => {
-  const { items, totalItems, totalGhs, isCartOpen, setIsCartOpen, updateQuantity, removeFromCart, clearCart } = useCart();
+  const { user } = useAuth();
+  const { items, totalItems, totalGhs, isCartOpen, setIsCartOpen, updateQuantity, removeFromCart, clearCart, canPurchase } = useCart();
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
 
   if (!isCartOpen) return null;
+
+  const isRoleBlocked = Boolean(user && !canPurchase);
 
   return (
     <>
@@ -32,7 +36,17 @@ export const CartDrawer: React.FC = () => {
 
             {/* Items List */}
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {items.length === 0 ? (
+              {isRoleBlocked ? (
+                <div className="text-center py-16 space-y-3">
+                  <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto">
+                    <ShieldAlert className="w-8 h-8" />
+                  </div>
+                  <h4 className="font-bold text-slate-900 text-sm">Purchasing Restricted</h4>
+                  <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                    Only Buyer and Admin accounts can purchase products on AgroConnect. Sign in with a Buyer account to shop.
+                  </p>
+                </div>
+              ) : items.length === 0 ? (
                 <div className="text-center py-16 space-y-3">
                   <div className="w-16 h-16 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center mx-auto">
                     <ShoppingBag className="w-8 h-8" />
@@ -96,7 +110,7 @@ export const CartDrawer: React.FC = () => {
             </div>
 
             {/* Footer Summary */}
-            {items.length > 0 && (
+            {!isRoleBlocked && items.length > 0 && (
               <div className="p-5 border-t border-slate-100 bg-white space-y-3">
                 <div className="flex justify-between items-center text-xs text-slate-500">
                   <span>Subtotal</span>

@@ -22,6 +22,21 @@ class Delivery(Base):
     order = relationship("Order", back_populates="delivery")
     delivery_agent = relationship("User")
     location_events = relationship("LocationEvent", back_populates="delivery", cascade="all, delete-orphan")
+    responses = relationship("DeliveryResponse", back_populates="delivery", cascade="all, delete-orphan")
+
+
+class DeliveryResponse(Base):
+    __tablename__ = "delivery_responses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    delivery_id = Column(Integer, ForeignKey("deliveries.id"), nullable=False, index=True)
+    transporter_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    decision = Column(String(20), nullable=False)  # ACCEPTED, DECLINED
+    reason = Column(Text, nullable=True)
+    responded_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    delivery = relationship("Delivery", back_populates="responses")
+    transporter = relationship("User")
 
 class LocationEvent(Base):
     __tablename__ = "location_events"

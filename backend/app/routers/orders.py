@@ -11,7 +11,7 @@ from app.models.product import Product
 from app.models.order import Order, OrderItem
 from app.models.delivery import Delivery
 from app.schemas.order import OrderCreate, OrderOut, OrderItemOut, OrderStatusUpdate
-from app.services.auth import get_current_user
+from app.services.auth import get_current_user, require_roles
 from app.services.audit import log_audit
 from app.services.crypto import encrypt_value, decrypt_value
 
@@ -53,7 +53,7 @@ def format_order_out(order: Order) -> OrderOut:
 def create_order_from_cart(
     order_in: OrderCreate,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["buyer", "admin"])),
     db: Session = Depends(get_db)
 ):
     cart_items = db.query(CartItem).filter(CartItem.user_id == current_user.id).all()
@@ -144,14 +144,28 @@ def list_orders(current_user: User = Depends(get_current_user), db: Session = De
 
     return [format_order_out(o) for o in orders]
 
+def _user_can_access_order(user: User, order: Order) -> bool:
+    if user.role == "admin":
+        return True
+    if order.buyer_id == user.id:
+        return True
+    if user.role == "farmer":
+        return any(
+            item.farmer and item.farmer.user_id == user.id
+            for item in (order.items or [])
+        )
+    if user.role in ["delivery_agent", "transporter"]:
+        return bool(order.delivery and order.delivery.delivery_agent_id == user.id)
+    return False
+
+
 @router.get("/{id}", response_model=OrderOut)
 def get_order(id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     order = db.query(Order).filter(Order.id == id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Access control
-    if current_user.role == "buyer" and order.buyer_id != current_user.id:
+    if not _user_can_access_order(current_user, order):
         raise HTTPException(status_code=403, detail="Unauthorized")
 
     return format_order_out(order)
@@ -168,12 +182,19 @@ def update_order_status(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Authorization
+    # Strict role + ownership authorization (prevents IDOR tampering)
     if current_user.role not in ["farmer", "delivery_agent", "transporter", "admin"]:
         raise HTTPException(status_code=403, detail="Unauthorized to change order status")
+    if current_user.role != "admin" and not _user_can_access_order(current_user, order):
+        raise HTTPException(status_code=403, detail="You are not authorized to update this order")
+
+    allowed_statuses = {"PENDING", "CONFIRMED", "PROCESSING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"}
+    next_status = status_in.order_status.strip().upper()
+    if next_status not in allowed_statuses:
+        raise HTTPException(status_code=400, detail="Invalid order status")
 
     old_status = order.order_status
-    order.order_status = status_in.order_status
+    order.order_status = next_status
     db.commit()
     db.refresh(order)
 

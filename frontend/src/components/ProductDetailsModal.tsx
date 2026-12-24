@@ -15,7 +15,7 @@ interface ProductDetailsModalProps {
 }
 
 export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ product, onClose }) => {
-  const { addToCart } = useCart();
+  const { addToCart, canPurchase } = useCart();
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -74,6 +74,10 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
     : 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
 
   const handleAddToCart = async () => {
+    if (!canPurchase) {
+      toast.info('Only Buyer and Admin accounts are permitted to purchase products.', 'Purchase Restricted');
+      return;
+    }
     try {
       await addToCart(product.id, quantity);
       toast.success(`Added ${quantity} ${product.unit}${quantity > 1 ? 's' : ''} of ${product.name} to cart!`);
@@ -275,11 +279,13 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
             <button
               type="button"
               onClick={handleAddToCart}
-              disabled={product.availability_status === 'out_of_stock' || product.quantity <= 0}
+              disabled={product.availability_status === 'out_of_stock' || product.quantity <= 0 || !canPurchase}
               className="flex-1 min-w-[180px] bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold py-3 px-6 rounded-xl shadow-md flex items-center justify-center gap-2 transition-colors text-sm cursor-pointer disabled:cursor-not-allowed"
             >
               <ShoppingBag className="w-4 h-4" />
-              Add to Cart • GH₵ {(product.price_ghs * quantity).toFixed(2)}
+              {canPurchase
+                ? `Add to Cart • GH₵ ${(product.price_ghs * quantity).toFixed(2)}`
+                : 'Buyer & Admin Accounts Only'}
             </button>
           </div>
         </div>

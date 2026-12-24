@@ -1,4 +1,5 @@
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 import bcrypt
@@ -11,6 +12,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import TokenData
+from app.services.security import security_state
 
 BCRYPT_ROUNDS = int(os.environ.get("BCRYPT_ROUNDS", "12"))
 
@@ -29,13 +31,21 @@ def get_password_hash(password: str) -> str:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
+    now = datetime.now(timezone.utc)
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = now + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
+        expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({
+        "exp": expire,
+        "iat": now,
+        "jti": uuid.uuid4().hex,
+    })
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return encoded_jwt
+
+def get_token_claims(token: str) -> dict:
+    return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     credentials_exception = HTTPException(
@@ -44,11 +54,14 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = get_token_claims(token)
         email: str = payload.get("sub")
         user_id: int = payload.get("user_id")
         role: str = payload.get("role")
+        jti: Optional[str] = payload.get("jti")
         if email is None or user_id is None:
+            raise credentials_exception
+        if security_state.is_token_revoked(jti):
             raise credentials_exception
         token_data = TokenData(email=email, user_id=user_id, role=role)
     except JWTError:
@@ -58,7 +71,10 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     if user is None:
         raise credentials_exception
     if not user.is_active:
-        raise HTTPException(status_code=400, detail="Inactive user account")
+        raise HTTPException(status_code=403, detail="Inactive user account")
+    # Ensure token role claim still matches immutable DB role
+    if token_data.role and token_data.role != user.role:
+        raise credentials_exception
     return user
 
 def get_optional_current_user(
@@ -68,12 +84,16 @@ def get_optional_current_user(
     if not token:
         return None
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = get_token_claims(token)
+        jti: Optional[str] = payload.get("jti")
+        if security_state.is_token_revoked(jti):
+            return None
         user_id: int = payload.get("user_id")
+        role: Optional[str] = payload.get("role")
         if not user_id:
             return None
         user = db.query(User).filter(User.id == user_id).first()
-        if user and user.is_active:
+        if user and user.is_active and (not role or role == user.role):
             return user
         return None
     except JWTError:

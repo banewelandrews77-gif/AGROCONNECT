@@ -1,22 +1,107 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+:root {
+  --font-jakarta: 'Plus Jakarta Sans';
+  --font-fraunces: 'Fraunces';
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  --color-cream: #faf9f5;
+  --color-harvest-gold: #c9972b;
+  --color-harvest-gold-soft: #f6eed7;
+  --color-forest-950: #041f18;
+  --color-forest-900: #073327;
+}
+
 @layer base {
   html {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    font-family: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased min-h-screen selection:bg-emerald-600 selection:text-white;
+    background-color: #faf9f5;
+    @apply text-slate-900 antialiased min-h-screen selection:bg-emerald-700 selection:text-white;
     margin: 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
 
-/* Custom scrollbars */
+/* Editorial display font helper */
+.font-display {
+  font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+}
+
+/* Soft organic grain overlay for luxury surface depth */
+.hero-surface-pattern {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Defer layout/paint for off-screen homepage sections */
+.below-fold-section {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 26rem;
+}
+
+/* Reduced-motion-safe entrance & float helpers */
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-rise {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-rise {
+    animation: heroRise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .hero-rise-delay-1 {
+    animation-delay: 80ms;
+  }
+  .hero-rise-delay-2 {
+    animation-delay: 160ms;
+  }
+  .hero-rise-delay-3 {
+    animation-delay: 240ms;
+  }
+}
+
+/* Native <dialog> scroll containment (prevents page scrolling under modal sheets) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+/* Hide scrollbars cleanly for horizontal mobile carousels */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom scrollbars for desktop panels */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -42,7 +127,7 @@
 
 /* Safe area inset helper for iOS mobile navigation */
 .pb-safe {
-  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* Keyframe Animations for Mobile App feel */
@@ -59,4 +144,19 @@
 
 .animate-slide-up {
   animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
