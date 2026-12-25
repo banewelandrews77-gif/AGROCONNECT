@@ -3,6 +3,7 @@ from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import parseaddr, make_msgid
+import httpx
 import imaplib
 import logging
 import os
@@ -222,6 +223,65 @@ def _wrap_agroconnect_email_html(subject: str, body_text: str, sender_label: str
 </html>"""
 
 
+def _attempt_http_email_delivery(
+    from_email: str,
+    from_name: str,
+    recipient_email: str,
+    subject: str,
+    body_text: str,
+    body_html: str,
+    reply_to: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Sends email over HTTPS (port 443) when BREVO_API_KEY or RESEND_API_KEY is set.
+    Bypasses outbound SMTP port blocks (e.g., Render free tier blocking ports 25/465/587).
+    Returns provider name on success, or None if no HTTPS email API key is configured.
+    """
+    brevo_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    if brevo_key:
+        payload: Dict[str, Any] = {
+            "sender": {"name": from_name, "email": from_email},
+            "to": [{"email": recipient_email}],
+            "subject": subject,
+            "textContent": body_text,
+            "htmlContent": body_html,
+        }
+        if reply_to:
+            payload["replyTo"] = {"email": reply_to}
+        with httpx.Client(timeout=20.0) as client:
+            resp = client.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": brevo_key, "Content-Type": "application/json"},
+                json=payload,
+            )
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Brevo API HTTP {resp.status_code}: {resp.text[:300]}")
+        return "brevo"
+
+    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_key:
+        payload = {
+            "from": f"{from_name} <{from_email}>",
+            "to": [recipient_email],
+            "subject": subject,
+            "text": body_text,
+            "html": body_html,
+        }
+        if reply_to:
+            payload["reply_to"] = reply_to
+        with httpx.Client(timeout=20.0) as client:
+            resp = client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                json=payload,
+            )
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Resend API HTTP {resp.status_code}: {resp.text[:300]}")
+        return "resend"
+
+    return None
+
+
 def _attempt_smtp_delivery(
     host: str,
     port: int,
@@ -287,7 +347,26 @@ def send_email_message(
     status = "QUEUED"
     error_detail = None
 
-    if cfg["enabled"] and cfg["configured"] and os.getenv("TESTING") != "true":
+    has_http_api = bool((os.getenv("BREVO_API_KEY") or "").strip() or (os.getenv("RESEND_API_KEY") or "").strip())
+    if has_http_api and os.getenv("TESTING") != "true":
+        try:
+            provider = _attempt_http_email_delivery(
+                from_email=cfg["from_email"],
+                from_name=cfg["from_name"],
+                recipient_email=clean_recipient,
+                subject=subject,
+                body_text=body_text,
+                body_html=html_payload,
+                reply_to=reply_to,
+            )
+            if provider:
+                status = "SENT"
+                logger.info(f"Email delivered via {provider} HTTPS API to {clean_recipient}")
+        except Exception as exc:
+            status = "FAILED"
+            error_detail = str(exc)
+            logger.error(f"HTTPS email API dispatch failed for {clean_recipient}: {error_detail}")
+    elif cfg["enabled"] and cfg["configured"] and os.getenv("TESTING") != "true":
         try:
             mime_msg = MIMEMultipart("alternative")
             mime_msg["Subject"] = subject
