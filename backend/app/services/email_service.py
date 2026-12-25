@@ -181,7 +181,8 @@ def get_effective_email_config(db: Optional[Session]) -> Dict[str, Any]:
     if from_email == "noreply@agroconnect.com" and smtp_user and "@" in smtp_user:
         from_email = smtp_user
 
-    configured = bool(smtp_host and smtp_user and smtp_password)
+    has_http_api = bool((os.getenv("BREVO_API_KEY") or "").strip() or (os.getenv("RESEND_API_KEY") or "").strip())
+    configured = bool((smtp_host and smtp_user and smtp_password) or has_http_api)
     return {
         "smtp_host": smtp_host,
         "smtp_port": smtp_port,
@@ -193,6 +194,7 @@ def get_effective_email_config(db: Optional[Session]) -> Dict[str, Any]:
         "from_name": from_name,
         "enabled": enabled,
         "configured": configured,
+        "http_api_configured": has_http_api,
     }
 
 
