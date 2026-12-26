@@ -17,7 +17,8 @@ import {
   Bell,
   CheckCheck,
   Check,
-  X
+  X,
+  Headphones
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -316,6 +317,17 @@ export const Navbar: React.FC = () => {
               </Link>
             </>
           )}
+          <Link
+            to="/support"
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
+              isActive('/support')
+                ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/80 shadow-xs'
+                : 'hover:text-emerald-700 hover:bg-slate-100/70'
+            }`}
+          >
+            <Headphones className="w-4 h-4 text-emerald-600" />
+            Support
+          </Link>
         </nav>
 
         {/* Right Side Actions & Cart Trigger */}

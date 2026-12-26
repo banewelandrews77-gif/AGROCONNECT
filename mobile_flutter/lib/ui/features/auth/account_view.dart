@@ -16,6 +16,7 @@ class AccountView extends StatelessWidget {
     required this.onOpenHub,
     required this.onOpenMessages,
     required this.onOpenNotifications,
+    required this.onOpenSupport,
     required this.onSignedOut,
   });
 
@@ -29,6 +30,7 @@ class AccountView extends StatelessWidget {
   final ValueChanged<String> onOpenHub;
   final VoidCallback onOpenMessages;
   final VoidCallback onOpenNotifications;
+  final VoidCallback onOpenSupport;
   final VoidCallback onSignedOut;
 
   @override
@@ -316,6 +318,20 @@ class AccountView extends StatelessWidget {
                     subtitle: const Text('Watch or broadcast live harvests'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => onNavigateTab(1),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.support_agent_rounded,
+                      color: AppColors.teal600,
+                    ),
+                    title: const Text(
+                      'System Support & Help',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text('Call / WhatsApp 0595934551 • Email'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: onOpenSupport,
                   ),
                 ],
               ),

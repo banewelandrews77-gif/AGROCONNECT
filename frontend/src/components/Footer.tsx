@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Sprout, ShieldCheck, CreditCard, Truck, BrainCircuit } from 'lucide-react';
+import { Sprout, ShieldCheck, CreditCard, Truck, BrainCircuit, Headphones } from 'lucide-react';
+import { Link } from './NavigationAdapter';
 
 export const Footer: React.FC = () => {
   return (
@@ -62,6 +63,15 @@ export const Footer: React.FC = () => {
         <div className="text-center md:text-right text-[11px] text-slate-500">
           <div>Built with FastAPI, React, PostgreSQL/SQLite, Scikit-learn & Paystack</div>
           <div className="text-emerald-400 font-semibold mt-1">© 2026 AGROCONNECT • All Rights Reserved</div>
+          <div className="mt-2">
+            <Link
+              to="/support"
+              className="inline-flex items-center gap-1.5 text-emerald-300 hover:text-white font-semibold transition-colors"
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              System Support: agroconnect55@gmail.com • 0595934551
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

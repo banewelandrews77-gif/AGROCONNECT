@@ -19,6 +19,7 @@ import 'features/live/live_view.dart';
 import 'features/messages/messages_view.dart';
 import 'features/notifications/notifications_sheet.dart';
 import 'features/orders/orders_view.dart';
+import 'features/support/support_view.dart';
 import 'features/transporter/transporter_hub_view.dart';
 
 class AppShell extends StatefulWidget {
@@ -232,6 +233,7 @@ class _AppShellState extends State<AppShell> {
     if (_activeSubPage == 'transporter') return 'Transporter GPS Dispatch';
     if (_activeSubPage == 'admin') return 'Admin Governance Portal';
     if (_activeSubPage == 'messages') return 'Messages & Email Inbox';
+    if (_activeSubPage == 'support') return 'System Support';
     switch (_selectedIndex) {
       case 1:
         return 'AgroConnect Live';
@@ -270,6 +272,8 @@ class _AppShellState extends State<AppShell> {
           onRequestSignIn: () => _openAuthSheet(register: false),
           initialFarmerIdToChat: _chatFarmerId,
         );
+      case 'support':
+        return const SupportView();
       default:
         return null;
     }
@@ -335,6 +339,7 @@ class _AppShellState extends State<AppShell> {
             onOpenHub: _openHub,
             onOpenMessages: () => setState(() => _activeSubPage = 'messages'),
             onOpenNotifications: _openNotifications,
+            onOpenSupport: () => setState(() => _activeSubPage = 'support'),
             onSignedOut: () {
               widget.cartViewModel.loadCart(
                 authenticated: false,
