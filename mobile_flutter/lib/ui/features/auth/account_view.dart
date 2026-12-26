@@ -335,11 +335,13 @@ class AccountView extends StatelessWidget {
                 title: Text(
                   homeViewModel.isOfflineDemo
                       ? 'Offline Preview Mode'
-                      : 'Connected to FastAPI Backend',
+                      : 'Connected to AGROCONNECT',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  apiBaseUrl,
+                  homeViewModel.isOfflineDemo
+                      ? 'Check your internet connection and refresh'
+                      : 'Tap refresh to sync latest harvests',
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 trailing: IconButton(

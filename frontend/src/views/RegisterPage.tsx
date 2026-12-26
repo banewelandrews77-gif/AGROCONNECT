@@ -74,15 +74,16 @@ export const RegisterPage: React.FC = () => {
   }, [otpVerified, ghanaCard, password, fullName, email, phone]);
 
   const handleSendOtp = async () => {
-    if (!email.trim() || !phone.trim()) {
-      toast.error('Please enter your Email and Phone Number first.');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      toast.error('Please enter your Email Address first.');
       return;
     }
     setIsOtpLoading(true);
     try {
       const res = await apiRequest<any>('/auth/send-otp', {
         method: 'POST',
-        body: JSON.stringify({ email, phone_number: phone })
+        body: JSON.stringify({ identifier: cleanEmail, purpose: 'registration' })
       });
       setOtpSent(true);
       setOtpVerified(false);
@@ -90,7 +91,7 @@ export const RegisterPage: React.FC = () => {
         setDevOtpHint(res.dev_otp);
         setOtpCode(res.dev_otp);
       }
-      toast.success('Verification code dispatched! Check your Email / SMS.');
+      toast.success(res.message || 'Verification code sent to your email inbox.');
     } catch (err: any) {
       toast.error(err.message || 'Failed to send verification code.');
     } finally {
@@ -99,6 +100,7 @@ export const RegisterPage: React.FC = () => {
   };
 
   const handleVerifyOtp = async () => {
+    const cleanEmail = email.trim().toLowerCase();
     if (!otpCode.trim()) {
       toast.error('Please enter the verification code.');
       return;
@@ -107,10 +109,14 @@ export const RegisterPage: React.FC = () => {
     try {
       await apiRequest('/auth/verify-otp', {
         method: 'POST',
-        body: JSON.stringify({ email, phone_number: phone, otp_code: otpCode })
+        body: JSON.stringify({
+          identifier: cleanEmail,
+          otp_code: otpCode.trim(),
+          purpose: 'registration'
+        })
       });
       setOtpVerified(true);
-      toast.success('Email & Phone verified successfully!');
+      toast.success('Email verified successfully!');
     } catch (err: any) {
       toast.error(err.message || 'Invalid verification code.');
     } finally {
@@ -120,32 +126,37 @@ export const RegisterPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
-      toast.error('Password must be at least 6 characters.');
+    if (password.length < 8) {
+      toast.error('Password must be at least 8 characters and include letters and numbers.');
       return;
     }
     if (confirmPassword && password !== confirmPassword) {
       toast.error('Passwords do not match.');
       return;
     }
-    if (!otpVerified) {
-      toast.error('Please verify your Email & Phone via the OTP button before completing registration.');
+    if (!otpCode.trim()) {
+      toast.error('Please request and enter the OTP verification code sent to your email.');
       return;
     }
     setIsLoading(true);
 
+    const apiRole = role === 'transporter' ? 'delivery_agent' : role;
+    const cleanEmail = email.trim().toLowerCase();
+
     try {
       await register({
-        full_name: fullName,
-        email,
-        phone_number: phone,
+        full_name: fullName.trim(),
+        email: cleanEmail,
+        phone_number: phone.trim(),
         password,
-        role,
-        location,
-        national_id: ghanaCard.trim() || undefined,
-        farm_name: role === 'farmer' ? farmName || `${fullName}'s Farm` : undefined,
-        farm_size: role === 'farmer' ? farmSize : undefined,
-        farming_type: role === 'farmer' ? farmingType : undefined
+        role: apiRole,
+        location: location.trim(),
+        otp_code: otpCode.trim(),
+        national_id:
+          role === 'farmer' || role === 'transporter'
+            ? ghanaCard.trim() || undefined
+            : undefined,
+        farm_name: role === 'farmer' ? farmName.trim() || `${fullName.trim()}'s Farm` : undefined,
       });
       toast.success(
         role === 'farmer'
@@ -601,10 +612,10 @@ export const RegisterPage: React.FC = () => {
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
-                        minLength={6}
+                        minLength={8}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Min 6 characters"
+                        placeholder="Min 8 chars (letters + numbers)"
                         className="w-full pl-9 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:bg-white focus:outline-emerald-600"
                       />
                       <button
@@ -625,7 +636,7 @@ export const RegisterPage: React.FC = () => {
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
-                        minLength={6}
+                        minLength={8}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Repeat password"
@@ -662,7 +673,7 @@ export const RegisterPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={isLoading || !otpVerified}
+                disabled={isLoading || (!otpVerified && !otpCode.trim())}
                 className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold rounded-2xl text-sm shadow-md shadow-emerald-600/20 hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <span>
