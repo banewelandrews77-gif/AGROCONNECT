@@ -568,8 +568,13 @@ class _LiveViewState extends State<LiveView> {
                 onSelectionChanged: (sel) {
                   final next = sel.first;
                   setState(() => _mode = next);
-                  if (next == 1 && canHost && !_hostPreviewStarted) {
-                    _ensureHostPreview();
+                  if (next == 1 && canHost) {
+                    if (_activeHostStream != null &&
+                        _hostConnectionState != 'connected') {
+                      _resumeHostMedia(_activeHostStream!);
+                    } else if (!_hostPreviewStarted || !_hasVideoTrack) {
+                      _ensureHostPreview();
+                    }
                   }
                 },
               ),

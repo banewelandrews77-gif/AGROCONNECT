@@ -65,9 +65,56 @@
     );
   }
 
+  function playVideoElement(video, stream, isHost) {
+    if (!video || !stream) return;
+    try {
+      if (video.srcObject !== stream) {
+        video.srcObject = stream;
+      }
+      if (isHost) {
+        video.setAttribute('muted', 'true');
+        video.muted = true;
+      }
+      video.setAttribute('autoplay', 'true');
+      video.setAttribute('playsinline', 'true');
+      video.setAttribute('webkit-playsinline', 'true');
+      video.autoplay = true;
+      video.playsInline = true;
+      var p = video.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(function () {});
+      }
+    } catch (_) {}
+  }
+
+  function scheduleVideoAttachPlayback(video, role) {
+    var tries = 0;
+    function attempt() {
+      tries += 1;
+      var session = getSession(role);
+      var stream = role === 'host' ? session.localStream : session.remoteStream;
+      if (stream && session.videoEl === video) {
+        playVideoElement(video, stream, role === 'host');
+      }
+      if (
+        tries < 12 &&
+        session.videoEl === video &&
+        (!video.isConnected || video.paused || video.readyState < 2)
+      ) {
+        setTimeout(attempt, 250);
+      }
+    }
+    setTimeout(attempt, 80);
+  }
+
   function ensureVideoElement(viewId, role) {
     if (elements.has(viewId)) {
-      return elements.get(viewId);
+      const existing = elements.get(viewId);
+      const sess = getSession(role);
+      sess.viewId = viewId;
+      sess.videoEl = existing;
+      scheduleVideoAttachPlayback(existing, role);
+      return existing;
     }
     const video = document.createElement('video');
     video.setAttribute('playsinline', 'true');
@@ -89,9 +136,13 @@
     video.style.display = 'block';
     video.style.borderRadius = 'inherit';
     video.style.pointerEvents = 'none';
+    video.style.position = 'relative';
     video.style.zIndex = '0';
 
     video.onloadedmetadata = function () {
+      video.play().catch(function () {});
+    };
+    video.oncanplay = function () {
       video.play().catch(function () {});
     };
 
@@ -102,14 +153,12 @@
     session.videoEl = video;
 
     if (role === 'host' && session.localStream) {
-      video.srcObject = session.localStream;
-      video.muted = true;
       video.style.transform = session.facingMode === 'user' ? 'scaleX(-1)' : 'none';
-      video.play().catch(function () {});
+      playVideoElement(video, session.localStream, true);
     } else if (role !== 'host' && session.remoteStream) {
-      video.srcObject = session.remoteStream;
-      video.play().catch(function () {});
+      playVideoElement(video, session.remoteStream, false);
     }
+    scheduleVideoAttachPlayback(video, role);
 
     return video;
   }
@@ -388,17 +437,10 @@
       session.isMicOn = hasA;
 
       if (session.videoEl) {
-        session.videoEl.srcObject = stream;
-        session.videoEl.setAttribute('muted', 'true');
-        session.videoEl.muted = true;
         session.videoEl.style.transform =
           session.facingMode === 'user' ? 'scaleX(-1)' : 'none';
-        session.videoEl.play().catch(function () {});
-        setTimeout(function () {
-          if (session.videoEl && session.videoEl.srcObject === stream) {
-            session.videoEl.play().catch(function () {});
-          }
-        }, 250);
+        playVideoElement(session.videoEl, stream, true);
+        scheduleVideoAttachPlayback(session.videoEl, 'host');
       }
 
       // Replace tracks on any live peer connections, or renegotiate if needed
