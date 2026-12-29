@@ -516,9 +516,8 @@ export const LivePage: React.FC = () => {
           const v = Boolean(media && media.getVideoTracks().some((t) => t.enabled));
           const a = Boolean(media && media.getAudioTracks().some((t) => t.enabled));
           broadcastHostMediaState(ws, media, v, a);
-        } else {
-          ws.send(JSON.stringify({ type: 'viewer_ready' }));
         }
+        // Backend sends viewer_ready automatically when audience connects
       };
 
       ws.onmessage = async (event) => {
@@ -527,10 +526,14 @@ export const LivePage: React.FC = () => {
 
           if (msg.type === 'welcome') {
             if (creds.role === 'audience') {
+              if (msg.host_conn_id) hostConnIdRef.current = String(msg.host_conn_id);
               setHostHasVideo(Boolean(msg.host_has_video));
               setHostHasAudio(Boolean(msg.host_has_audio));
             }
           } else if (msg.type === 'host_media_status') {
+            if (creds.role === 'audience' && msg.host_conn_id) {
+              hostConnIdRef.current = String(msg.host_conn_id);
+            }
             setHostHasVideo(Boolean(msg.has_video));
             setHostHasAudio(Boolean(msg.has_audio));
           } else if (msg.type === 'host_offline') {

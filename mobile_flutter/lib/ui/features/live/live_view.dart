@@ -1052,6 +1052,7 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
   bool _isMuted = false;
   bool _autoplayBlocked = false;
   bool _isViewerMicOn = false;
+  String _rtcState = '';
 
   @override
   void initState() {
@@ -1093,6 +1094,9 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
     switch (ev.event) {
       case 'connection_state':
         setState(() => _connState = ev.state ?? 'idle');
+        break;
+      case 'rtc_state':
+        setState(() => _rtcState = ev.state ?? '');
         break;
       case 'host_media_status':
         setState(() {
@@ -1298,6 +1302,9 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
       statusLabel = 'Connecting to farmer broadcast...';
     } else if (_connState == 'reconnecting') {
       statusLabel = 'Connection interrupted — tap Retry';
+    } else if (_rtcState == 'failed') {
+      statusLabel =
+          'Video connection blocked by mobile network. Try same Wi-Fi or configure TURN server.';
     } else if (_hasRemoteMedia && !_hostHasVideo && _hostHasAudio) {
       statusLabel = 'Live Voice Audio Active';
     } else if (!_hostOnline || (!_hostHasVideo && !_hostHasAudio)) {

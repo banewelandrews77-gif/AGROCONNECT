@@ -760,6 +760,35 @@ def report_stream_or_comment(
     )
 
 
+@router.get("/ice-servers")
+def get_ice_servers():
+    """
+    Returns STUN/TURN ICE server configuration for WebRTC live streaming.
+    Add TURN_URLS, TURN_USERNAME, and TURN_CREDENTIAL in Render env vars
+    for reliable video/audio across different mobile networks (4G/5G NAT).
+    """
+    servers: List[Dict[str, object]] = [
+        {"urls": "stun:stun.l.google.com:19302"},
+        {"urls": "stun:stun1.l.google.com:19302"},
+        {"urls": "stun:stun2.l.google.com:19302"},
+    ]
+    turn_urls_raw = (os.getenv("TURN_URLS") or "").strip()
+    turn_username = (os.getenv("TURN_USERNAME") or "").strip()
+    turn_credential = (os.getenv("TURN_CREDENTIAL") or "").strip()
+    has_turn = False
+    if turn_urls_raw:
+        urls = [u.strip() for u in turn_urls_raw.split(",") if u.strip()]
+        if urls:
+            entry: Dict[str, object] = {"urls": urls if len(urls) > 1 else urls[0]}
+            if turn_username:
+                entry["username"] = turn_username
+            if turn_credential:
+                entry["credential"] = turn_credential
+            servers.append(entry)
+            has_turn = True
+    return {"iceServers": servers, "has_turn": has_turn}
+
+
 @router.websocket("/ws/{stream_id}")
 async def live_stream_websocket(
     websocket: WebSocket,
@@ -789,6 +818,7 @@ async def live_stream_websocket(
         "conn_id": conn_id,
         "role": role,
         "host_online": host_entry is not None,
+        "host_conn_id": host_entry.get("conn_id") if host_entry else None,
         "host_has_video": bool(host_entry and host_entry.get("has_video")),
         "host_has_audio": bool(host_entry and host_entry.get("has_audio")),
     })
@@ -904,6 +934,7 @@ async def live_stream_websocket(
                 live_room_manager.set_host_media_status(stream_id, conn_id, has_video, has_audio)
                 await live_room_manager.broadcast_room(stream_id, {
                     "type": "host_media_status",
+                    "host_conn_id": conn_id,
                     "has_video": has_video,
                     "has_audio": has_audio,
                 })

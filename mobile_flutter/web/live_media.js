@@ -1,12 +1,34 @@
 (function () {
   'use strict';
 
-  const ICE_SERVERS = {
+  const DEFAULT_ICE_SERVERS = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
     ],
   };
+  let activeIceConfig = DEFAULT_ICE_SERVERS;
+  let iceConfigLoaded = false;
+
+  async function ensureIceConfigFromWsUrl(wsUrl) {
+    if (iceConfigLoaded || !wsUrl) return activeIceConfig;
+    try {
+      var u = new URL(wsUrl);
+      var httpProto = u.protocol === 'wss:' ? 'https:' : 'http:';
+      var basePath = u.pathname.replace(/\/live\/ws\/.*$/, '');
+      var iceUrl = httpProto + '//' + u.host + basePath + '/live/ice-servers';
+      var resp = await fetch(iceUrl, { method: 'GET' });
+      if (resp.ok) {
+        var data = await resp.json();
+        if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          activeIceConfig = { iceServers: data.iceServers };
+          iceConfigLoaded = true;
+        }
+      }
+    } catch (_) {}
+    return activeIceConfig;
+  }
 
   function createSession(role) {
     return {
@@ -19,6 +41,7 @@
       remoteStream: null,
       pcs: new Map(),
       pendingIce: new Map(),
+      lastOfferAt: new Map(),
       voicePcs: new Map(),
       pendingVoiceIce: new Map(),
       remoteAudioEls: new Map(),
@@ -568,6 +591,9 @@
     });
     session.pcs.clear();
     session.pendingIce.clear();
+    if (session.lastOfferAt) {
+      session.lastOfferAt.clear();
+    }
 
     session.voicePcs.forEach(function (pc) {
       try {
@@ -667,9 +693,9 @@
       emit(session, { event: 'connection_state', state: 'connected' });
       if (session.role === 'host') {
         sendHostMediaStatus(session);
-      } else {
-        ws.send(JSON.stringify({ type: 'viewer_ready' }));
       }
+      // Note: backend automatically notifies host with viewer_ready when audience connects.
+      // Avoiding a duplicate viewer_ready here prevents two racing RTCPeerConnections.
     };
 
     ws.onmessage = async function (ev) {
@@ -682,6 +708,9 @@
 
       if (msg.type === 'welcome') {
         if (session.role === 'audience') {
+          if (msg.host_conn_id) {
+            session.hostConnId = String(msg.host_conn_id);
+          }
           emit(session, {
             event: 'host_media_status',
             hostOnline: Boolean(msg.host_online),
@@ -690,6 +719,9 @@
           });
         }
       } else if (msg.type === 'host_media_status') {
+        if (session.role === 'audience' && msg.host_conn_id) {
+          session.hostConnId = String(msg.host_conn_id);
+        }
         emit(session, {
           event: 'host_media_status',
           hostOnline: true,
@@ -733,19 +765,40 @@
           sendHostMediaStatus(session);
           return;
         }
-        var oldPc = session.pcs.get(viewerConnId);
-        if (oldPc) {
+        // Coalesce rapid duplicate viewer_ready signals so an in-flight offer isn't destroyed
+        var nowMs = Date.now();
+        var prevOfferMs = session.lastOfferAt.get(viewerConnId) || 0;
+        var existingPc = session.pcs.get(viewerConnId);
+        if (
+          existingPc &&
+          nowMs - prevOfferMs < 2000 &&
+          existingPc.connectionState !== 'failed' &&
+          existingPc.connectionState !== 'closed'
+        ) {
+          return;
+        }
+        session.lastOfferAt.set(viewerConnId, nowMs);
+
+        if (existingPc) {
           try {
-            oldPc.close();
+            existingPc.close();
           } catch (_) {}
         }
         session.pendingIce.delete(viewerConnId);
 
-        var pc = new RTCPeerConnection(ICE_SERVERS);
+        var iceCfg = await ensureIceConfigFromWsUrl(session.wsUrl);
+        var pc = new RTCPeerConnection(iceCfg);
         session.pcs.set(viewerConnId, pc);
         media.getTracks().forEach(function (track) {
           pc.addTrack(track, media);
         });
+
+        pc.oniceconnectionstatechange = function () {
+          emit(session, {
+            event: 'rtc_state',
+            state: pc.iceConnectionState || pc.connectionState || '',
+          });
+        };
 
         pc.onicecandidate = function (iceEv) {
           if (iceEv.candidate && ws.readyState === WebSocket.OPEN) {
@@ -786,7 +839,8 @@
         if (!speakerConnId || !msg.sdp) return;
         cleanupHostVoicePeer(session, speakerConnId);
 
-        var hostVoicePc = new RTCPeerConnection(ICE_SERVERS);
+        var iceVoiceCfg = await ensureIceConfigFromWsUrl(session.wsUrl);
+        var hostVoicePc = new RTCPeerConnection(iceVoiceCfg);
         session.voicePcs.set(speakerConnId, hostVoicePc);
 
         hostVoicePc.ontrack = function (trackEv) {
@@ -796,12 +850,15 @@
           audioEl.setAttribute('playsinline', 'true');
           audioEl.playsInline = true;
           audioEl.muted = false;
+          audioEl.volume = 1.0;
           audioEl.style.display = 'none';
           var buyerAudioStream = new MediaStream([trackEv.track]);
           audioEl.srcObject = buyerAudioStream;
           document.body.appendChild(audioEl);
           session.remoteAudioEls.set(speakerConnId, audioEl);
-          audioEl.play().catch(function () {});
+          audioEl.play().catch(function () {
+            emit(session, { event: 'buyer_audio_blocked', blocked: true });
+          });
           session.activeBuyerSpeakers.add(speakerConnId);
           emitHostSpeakerCount(session);
         };
@@ -866,7 +923,8 @@
         }
         session.pendingIce.delete(hostConnId);
 
-        var vPc = new RTCPeerConnection(ICE_SERVERS);
+        var iceViewerCfg = await ensureIceConfigFromWsUrl(session.wsUrl);
+        var vPc = new RTCPeerConnection(iceViewerCfg);
         session.pcs.set(hostConnId, vPc);
 
         var inbound = new MediaStream();
@@ -874,6 +932,13 @@
         if (session.videoEl) {
           session.videoEl.srcObject = inbound;
         }
+
+        vPc.oniceconnectionstatechange = function () {
+          emit(session, {
+            event: 'rtc_state',
+            state: vPc.iceConnectionState || vPc.connectionState || '',
+          });
+        };
 
         vPc.ontrack = function (trackEv) {
           inbound.addTrack(trackEv.track);
@@ -912,6 +977,7 @@
                 });
                 vEl.play().catch(function () {});
               });
+            scheduleVideoAttachPlayback(vEl, 'audience');
           }
         };
 
@@ -1052,7 +1118,8 @@
           oldPc.close();
         } catch (_) {}
       }
-      var voicePc = new RTCPeerConnection(ICE_SERVERS);
+      var iceMicCfg = await ensureIceConfigFromWsUrl(session.wsUrl);
+      var voicePc = new RTCPeerConnection(iceMicCfg);
       session.voicePcs.set(targetKey, voicePc);
       micStream.getAudioTracks().forEach(function (t) {
         voicePc.addTrack(t, micStream);
