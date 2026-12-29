@@ -40,12 +40,18 @@ if os.environ.get("TESTING") != "true":
         if "farmers" in inspector.get_table_names():
             fcols = [c["name"] for c in inspector.get_columns("farmers")]
             if "is_live_suspended" not in fcols:
+                default_bool = "FALSE" if engine.dialect.name == "postgresql" else "0"
                 with engine.begin() as conn:
-                    conn.execute(text("ALTER TABLE farmers ADD COLUMN is_live_suspended BOOLEAN DEFAULT 0 NOT NULL"))
+                    conn.execute(text(f"ALTER TABLE farmers ADD COLUMN is_live_suspended BOOLEAN DEFAULT {default_bool} NOT NULL"))
             if engine.dialect.name == "postgresql":
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE farmers ALTER COLUMN phone TYPE VARCHAR(255)"))
                     conn.execute(text("ALTER TABLE farmers ALTER COLUMN location TYPE VARCHAR(500)"))
+        if "users" in inspector.get_table_names() and engine.dialect.name == "postgresql":
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ALTER COLUMN phone_number TYPE VARCHAR(255)"))
+                conn.execute(text("ALTER TABLE users ALTER COLUMN location TYPE VARCHAR(500)"))
+                conn.execute(text("ALTER TABLE users ALTER COLUMN national_id TYPE VARCHAR(255)"))
     except Exception as e:
         print(f"Schema migration check warning: {e}")
 

@@ -1361,6 +1361,20 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    if (widget.isAuthenticated)
+                      Text(
+                        'WS: $_connState • Host: ${_hostOnline ? "online" : "offline"} '
+                        '(${_hostHasVideo ? "V" : "-"}${_hostHasAudio ? "A" : "-"}) '
+                        '• RTC: ${_rtcState.isEmpty ? "waiting" : _rtcState} '
+                        '• Media: ${_hasRemoteMedia ? "yes" : "no"}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     const SizedBox(height: 8),
                     if (!widget.isAuthenticated)
                       FilledButton(

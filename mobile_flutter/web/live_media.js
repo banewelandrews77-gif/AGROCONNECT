@@ -934,6 +934,7 @@
         }
 
         vPc.oniceconnectionstatechange = function () {
+          console.info('[AgroLiveMedia] viewer iceState:', vPc.iceConnectionState, 'connState:', vPc.connectionState);
           emit(session, {
             event: 'rtc_state',
             state: vPc.iceConnectionState || vPc.connectionState || '',
@@ -941,6 +942,7 @@
         };
 
         vPc.ontrack = function (trackEv) {
+          console.info('[AgroLiveMedia] viewer ontrack:', trackEv.track.kind, trackEv.track.readyState);
           inbound.addTrack(trackEv.track);
           var hasV = inbound.getVideoTracks().length > 0;
           var hasA = inbound.getAudioTracks().length > 0;
