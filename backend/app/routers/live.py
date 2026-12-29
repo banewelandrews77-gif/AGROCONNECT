@@ -1,5 +1,7 @@
+import json
 import os
 import time
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict
@@ -760,33 +762,86 @@ def report_stream_or_comment(
     )
 
 
+# In-memory cache for short-lived Cloudflare Realtime TURN credentials
+_cf_turn_cache: Dict[str, object] = {"expires_at": 0.0, "servers": []}
+
+
+def _fetch_cloudflare_turn_servers() -> List[Dict[str, object]]:
+    key_id = (os.getenv("CF_TURN_KEY_ID") or "").strip()
+    api_token = (os.getenv("CF_TURN_KEY_API_TOKEN") or "").strip()
+    if not key_id or not api_token:
+        return []
+
+    now = time.time()
+    cached_servers = _cf_turn_cache.get("servers")
+    cached_exp = float(_cf_turn_cache.get("expires_at") or 0.0)
+    if cached_servers and now < cached_exp:
+        return list(cached_servers)  # type: ignore[arg-type]
+
+    url = f"https://rtc.live.cloudflare.com/v1/turn/keys/{key_id}/credentials/generate-ice-servers"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"ttl": 86400}).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        ice_servers = payload.get("iceServers")
+        if isinstance(ice_servers, dict):
+            ice_servers = [ice_servers]
+        if isinstance(ice_servers, list) and ice_servers:
+            # Cache for 12 hours (credentials have 24h TTL)
+            _cf_turn_cache["servers"] = ice_servers
+            _cf_turn_cache["expires_at"] = now + 43200
+            return ice_servers
+    except Exception as exc:
+        print(f"Cloudflare TURN credential fetch warning: {exc}")
+    return []
+
+
 @router.get("/ice-servers")
 def get_ice_servers():
     """
     Returns STUN/TURN ICE server configuration for WebRTC live streaming.
-    Add TURN_URLS, TURN_USERNAME, and TURN_CREDENTIAL in Render env vars
-    for reliable video/audio across different mobile networks (4G/5G NAT).
+    Supports:
+      1) Cloudflare Realtime TURN via CF_TURN_KEY_ID + CF_TURN_KEY_API_TOKEN (recommended free tier)
+      2) Static TURN via TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL
     """
     servers: List[Dict[str, object]] = [
         {"urls": "stun:stun.l.google.com:19302"},
         {"urls": "stun:stun1.l.google.com:19302"},
         {"urls": "stun:stun2.l.google.com:19302"},
     ]
-    turn_urls_raw = (os.getenv("TURN_URLS") or "").strip()
-    turn_username = (os.getenv("TURN_USERNAME") or "").strip()
-    turn_credential = (os.getenv("TURN_CREDENTIAL") or "").strip()
     has_turn = False
-    if turn_urls_raw:
-        urls = [u.strip() for u in turn_urls_raw.split(",") if u.strip()]
-        if urls:
-            entry: Dict[str, object] = {"urls": urls if len(urls) > 1 else urls[0]}
-            if turn_username:
-                entry["username"] = turn_username
-            if turn_credential:
-                entry["credential"] = turn_credential
-            servers.append(entry)
-            has_turn = True
-    return {"iceServers": servers, "has_turn": has_turn}
+    provider = "stun"
+
+    cf_servers = _fetch_cloudflare_turn_servers()
+    if cf_servers:
+        servers.extend(cf_servers)
+        has_turn = True
+        provider = "cloudflare_turn"
+    else:
+        turn_urls_raw = (os.getenv("TURN_URLS") or "").strip()
+        turn_username = (os.getenv("TURN_USERNAME") or "").strip()
+        turn_credential = (os.getenv("TURN_CREDENTIAL") or "").strip()
+        if turn_urls_raw:
+            urls = [u.strip() for u in turn_urls_raw.split(",") if u.strip()]
+            if urls:
+                entry: Dict[str, object] = {"urls": urls if len(urls) > 1 else urls[0]}
+                if turn_username:
+                    entry["username"] = turn_username
+                if turn_credential:
+                    entry["credential"] = turn_credential
+                servers.append(entry)
+                has_turn = True
+                provider = "static_turn"
+
+    return {"iceServers": servers, "has_turn": has_turn, "provider": provider}
 
 
 @router.websocket("/ws/{stream_id}")

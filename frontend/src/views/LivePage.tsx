@@ -38,12 +38,26 @@ import { LiveStream, LiveComment, LiveTokenPayload, Product, Farmer } from '../t
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { Link } from '../components/NavigationAdapter';
 
-const ICE_SERVERS: RTCConfiguration = {
+const DEFAULT_ICE_SERVERS: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }
   ]
 };
+
+let cachedIceServers: RTCConfiguration | null = null;
+async function loadIceServers(): Promise<RTCConfiguration> {
+  if (cachedIceServers) return cachedIceServers;
+  try {
+    const res = await apiRequest<{ iceServers?: RTCIceServer[] }>('/live/ice-servers');
+    if (res && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+      cachedIceServers = { iceServers: res.iceServers };
+      return cachedIceServers;
+    }
+  } catch {}
+  return DEFAULT_ICE_SERVERS;
+}
 
 const REPORT_REASONS = [
   'Misleading produce quality or pricing',
@@ -491,9 +505,12 @@ export const LivePage: React.FC = () => {
       const proto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
       const configuredWsBase = process.env.NEXT_PUBLIC_WS_BASE_URL;
+      const isLocalHost = host === 'localhost' || host === '127.0.0.1';
       const wsBase = configuredWsBase
         ? configuredWsBase.replace(/\/$/, '')
-        : `${proto}//${host}:8000/api`;
+        : isLocalHost
+        ? `${proto}//${host}:8000/api`
+        : 'wss://agroconnect-hr8b.onrender.com/api';
       const wsUrl = `${wsBase}/live/ws/${streamId}?stream_token=${encodeURIComponent(creds.token)}`;
 
       const ws = new WebSocket(wsUrl);
@@ -534,8 +551,21 @@ export const LivePage: React.FC = () => {
             if (creds.role === 'audience' && msg.host_conn_id) {
               hostConnIdRef.current = String(msg.host_conn_id);
             }
-            setHostHasVideo(Boolean(msg.has_video));
-            setHostHasAudio(Boolean(msg.has_audio));
+            const hasV = Boolean(msg.has_video);
+            const hasA = Boolean(msg.has_audio);
+            setHostHasVideo(hasV);
+            setHostHasAudio(hasA);
+            if (creds.role === 'audience' && (hasV || hasA) && ws.readyState === WebSocket.OPEN) {
+              const hostKey = hostConnIdRef.current || '';
+              const existing = hostKey ? peerConnectionsRef.current.get(hostKey) : undefined;
+              const isConnected =
+                existing &&
+                (existing.iceConnectionState === 'connected' ||
+                  existing.iceConnectionState === 'completed');
+              if (!isConnected) {
+                ws.send(JSON.stringify({ type: 'viewer_ready' }));
+              }
+            }
           } else if (msg.type === 'host_offline') {
             setHostHasVideo(false);
             setHostHasAudio(false);
@@ -572,7 +602,7 @@ export const LivePage: React.FC = () => {
             if (existingPc) existingPc.close();
             pendingIceRef.current.delete(viewerConnId);
 
-            const pc = new RTCPeerConnection(ICE_SERVERS);
+            const pc = new RTCPeerConnection(await loadIceServers());
             peerConnectionsRef.current.set(viewerConnId, pc);
             media.getTracks().forEach((track) => {
               pc.addTrack(track, media);
@@ -610,7 +640,7 @@ export const LivePage: React.FC = () => {
             if (oldVoicePc) oldVoicePc.close();
             pendingVoiceIceRef.current.delete(speakerConnId);
 
-            const voicePc = new RTCPeerConnection(ICE_SERVERS);
+            const voicePc = new RTCPeerConnection(await loadIceServers());
             voiceConnectionsRef.current.set(speakerConnId, voicePc);
 
             voicePc.ontrack = (ev) => {
@@ -701,7 +731,7 @@ export const LivePage: React.FC = () => {
             const existingPc = peerConnectionsRef.current.get(hostConnId);
             if (existingPc) existingPc.close();
 
-            const pc = new RTCPeerConnection(ICE_SERVERS);
+            const pc = new RTCPeerConnection(await loadIceServers());
             peerConnectionsRef.current.set(hostConnId, pc);
 
             const inboundStream = new MediaStream();
@@ -1834,7 +1864,7 @@ export const LivePage: React.FC = () => {
                             });
                             viewerMicStreamRef.current = mic;
                             const targetKey = hostConnIdRef.current || 'host';
-                            const vpc = new RTCPeerConnection(ICE_SERVERS);
+                            const vpc = new RTCPeerConnection(await loadIceServers());
                             voiceConnectionsRef.current.set(targetKey, vpc);
                             mic.getAudioTracks().forEach((t) => vpc.addTrack(t, mic));
                             vpc.onicecandidate = (ev) => {

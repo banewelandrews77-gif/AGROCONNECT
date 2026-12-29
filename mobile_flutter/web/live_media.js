@@ -722,12 +722,30 @@
         if (session.role === 'audience' && msg.host_conn_id) {
           session.hostConnId = String(msg.host_conn_id);
         }
+        var hostHasAny = Boolean(msg.has_video) || Boolean(msg.has_audio);
         emit(session, {
           event: 'host_media_status',
           hostOnline: true,
           hasVideo: Boolean(msg.has_video),
           hasAudio: Boolean(msg.has_audio),
         });
+        // If host finished opening camera/mic AFTER buyer joined, re-request WebRTC offer once
+        if (session.role === 'audience' && hostHasAny && ws.readyState === WebSocket.OPEN) {
+          var hasTracks =
+            session.remoteStream && session.remoteStream.getTracks().length > 0;
+          var activeKey = session.hostConnId || '';
+          var activePc = activeKey ? session.pcs.get(activeKey) : null;
+          var isLivePc =
+            activePc &&
+            (activePc.iceConnectionState === 'connected' ||
+              activePc.iceConnectionState === 'completed');
+          var nowReadyMs = Date.now();
+          var prevReadyMs = session.lastViewerReadyAt || 0;
+          if ((!hasTracks || !isLivePc) && nowReadyMs - prevReadyMs > 2500) {
+            session.lastViewerReadyAt = nowReadyMs;
+            ws.send(JSON.stringify({ type: 'viewer_ready' }));
+          }
+        }
       } else if (msg.type === 'host_offline') {
         emit(session, {
           event: 'host_media_status',
