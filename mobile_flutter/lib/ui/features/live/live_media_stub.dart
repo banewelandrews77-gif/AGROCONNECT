@@ -41,6 +41,8 @@ class LiveMediaEngine {
 
   void setViewerMuted(bool muted) {}
 
+  Future<void> setViewerMicEnabled(bool enabled) async {}
+
   void stop({bool stopLocalMedia = true}) {}
 
   void dispose() {}

@@ -20,6 +20,7 @@ class _LoginSheetState extends State<LoginSheet> {
   late bool _isRegister;
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _locationController = TextEditingController(text: 'Takoradi, Western Region');
@@ -29,6 +30,9 @@ class _LoginSheetState extends State<LoginSheet> {
 
   String _role = 'buyer';
   String? _otpBanner;
+  bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+  String? _localError;
 
   @override
   void initState() {
@@ -41,6 +45,7 @@ class _LoginSheetState extends State<LoginSheet> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _nameController.dispose();
     _phoneController.dispose();
     _locationController.dispose();
@@ -69,10 +74,27 @@ class _LoginSheetState extends State<LoginSheet> {
   }
 
   Future<void> _submitRegister() async {
+    setState(() => _localError = null);
+    final pwd = _passwordController.text;
+    final confirmPwd = _confirmPasswordController.text;
+    if (pwd.length < 8) {
+      setState(
+        () => _localError =
+            'Password must be at least 8 characters and include letters and numbers.',
+      );
+      return;
+    }
+    if (confirmPwd != pwd) {
+      setState(
+        () => _localError =
+            'Passwords do not match. Tap the eye icon to verify both passwords.',
+      );
+      return;
+    }
     final ok = await widget.authViewModel.register(
       fullName: _nameController.text,
       email: _emailController.text,
-      password: _passwordController.text,
+      password: pwd,
       phone: _phoneController.text,
       role: _role,
       location: _locationController.text,
@@ -128,7 +150,10 @@ class _LoginSheetState extends State<LoginSheet> {
                 selected: {_isRegister},
                 onSelectionChanged: (sel) {
                   vm.clearError();
-                  setState(() => _isRegister = sel.first);
+                  setState(() {
+                    _localError = null;
+                    _isRegister = sel.first;
+                  });
                 },
               ),
               const SizedBox(height: 16),
@@ -233,16 +258,53 @@ class _LoginSheetState extends State<LoginSheet> {
               const SizedBox(height: 10),
               TextField(
                 controller: _passwordController,
-                obscureText: true,
+                obscureText: _obscurePassword,
                 onSubmitted: (_) =>
-                    _isRegister ? _submitRegister() : _submitLogin(),
-                decoration: const InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: Icon(Icons.lock_outline_rounded, size: 18),
+                    _isRegister ? null : _submitLogin(),
+                decoration: InputDecoration(
+                  labelText: _isRegister
+                      ? 'Password (min 8 chars, letters + numbers)'
+                      : 'Password',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                  suffixIcon: IconButton(
+                    tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 19,
+                    ),
+                  ),
                 ),
               ),
 
               if (_isRegister) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _confirmPasswordController,
+                  obscureText: _obscureConfirmPassword,
+                  onSubmitted: (_) => _submitRegister(),
+                  decoration: InputDecoration(
+                    labelText: 'Confirm Password',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                    suffixIcon: IconButton(
+                      tooltip: _obscureConfirmPassword
+                          ? 'Show password'
+                          : 'Hide password',
+                      onPressed: () => setState(
+                        () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                      ),
+                      icon: Icon(
+                        _obscureConfirmPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 19,
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -275,10 +337,10 @@ class _LoginSheetState extends State<LoginSheet> {
                 ],
               ],
 
-              if (vm.error != null) ...[
+              if (_localError != null || vm.error != null) ...[
                 const SizedBox(height: 10),
                 Text(
-                  vm.error!,
+                  _localError ?? vm.error!,
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

@@ -19,6 +19,13 @@
       remoteStream: null,
       pcs: new Map(),
       pendingIce: new Map(),
+      voicePcs: new Map(),
+      pendingVoiceIce: new Map(),
+      remoteAudioEls: new Map(),
+      hostConnId: null,
+      viewerMicStream: null,
+      isViewerMicOn: false,
+      activeBuyerSpeakers: new Set(),
       facingMode: 'user',
       isCamOn: true,
       isMicOn: true,
@@ -519,16 +526,74 @@
     });
     session.pcs.clear();
     session.pendingIce.clear();
+
+    session.voicePcs.forEach(function (pc) {
+      try {
+        pc.close();
+      } catch (_) {}
+    });
+    session.voicePcs.clear();
+    session.pendingVoiceIce.clear();
+
+    session.remoteAudioEls.forEach(function (el) {
+      try {
+        el.pause();
+        el.srcObject = null;
+        if (el.parentNode) el.parentNode.removeChild(el);
+      } catch (_) {}
+    });
+    session.remoteAudioEls.clear();
+
+    if (session.activeBuyerSpeakers) {
+      session.activeBuyerSpeakers.clear();
+    }
+    if (session.viewerMicStream) {
+      stopTracks(session.viewerMicStream);
+      session.viewerMicStream = null;
+      session.isViewerMicOn = false;
+    }
   }
 
-  function flushIceCandidates(session, peerKey, pc) {
-    var queued = session.pendingIce.get(peerKey) || [];
-    session.pendingIce.delete(peerKey);
+  function flushIceCandidates(session, peerKey, pc, isVoice) {
+    var map = isVoice ? session.pendingVoiceIce : session.pendingIce;
+    var queued = map.get(peerKey) || [];
+    map.delete(peerKey);
     return Promise.all(
       queued.map(function (cand) {
         return pc.addIceCandidate(new RTCIceCandidate(cand)).catch(function () {});
       })
     );
+  }
+
+  function emitHostSpeakerCount(session) {
+    emit(session, {
+      event: 'buyer_speakers',
+      speakerCount: session.activeBuyerSpeakers ? session.activeBuyerSpeakers.size : 0,
+    });
+  }
+
+  function cleanupHostVoicePeer(session, viewerConnId) {
+    var vPc = session.voicePcs.get(viewerConnId);
+    if (vPc) {
+      try {
+        vPc.close();
+      } catch (_) {}
+      session.voicePcs.delete(viewerConnId);
+    }
+    session.pendingVoiceIce.delete(viewerConnId);
+    var aEl = session.remoteAudioEls.get(viewerConnId);
+    if (aEl) {
+      try {
+        aEl.pause();
+        aEl.srcObject = null;
+        if (aEl.parentNode) aEl.parentNode.removeChild(aEl);
+      } catch (_) {}
+      session.remoteAudioEls.delete(viewerConnId);
+    }
+    if (session.activeBuyerSpeakers) {
+      session.activeBuyerSpeakers.delete(viewerConnId);
+      emitHostSpeakerCount(session);
+    }
   }
 
   function connectSocket(session, wsUrl) {
@@ -668,11 +733,89 @@
           console.error('[AgroLiveMedia] offer error:', err);
         }
       } else if (msg.type === 'host_online' && session.role === 'audience') {
+        if (msg.host_conn_id) {
+          session.hostConnId = String(msg.host_conn_id);
+        }
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'viewer_ready' }));
         }
+      } else if (msg.type === 'viewer_audio_offer' && session.role === 'host') {
+        var speakerConnId = String(msg.from_conn_id || msg.from_user_id || '');
+        if (!speakerConnId || !msg.sdp) return;
+        cleanupHostVoicePeer(session, speakerConnId);
+
+        var hostVoicePc = new RTCPeerConnection(ICE_SERVERS);
+        session.voicePcs.set(speakerConnId, hostVoicePc);
+
+        hostVoicePc.ontrack = function (trackEv) {
+          if (trackEv.track.kind !== 'audio') return;
+          var audioEl = document.createElement('audio');
+          audioEl.autoplay = true;
+          audioEl.setAttribute('playsinline', 'true');
+          audioEl.playsInline = true;
+          audioEl.muted = false;
+          audioEl.style.display = 'none';
+          var buyerAudioStream = new MediaStream([trackEv.track]);
+          audioEl.srcObject = buyerAudioStream;
+          document.body.appendChild(audioEl);
+          session.remoteAudioEls.set(speakerConnId, audioEl);
+          audioEl.play().catch(function () {});
+          session.activeBuyerSpeakers.add(speakerConnId);
+          emitHostSpeakerCount(session);
+        };
+
+        hostVoicePc.onicecandidate = function (iceEv) {
+          if (iceEv.candidate && ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                type: 'webrtc_ice',
+                target_conn_id: speakerConnId,
+                channel: 'voice',
+                candidate: iceEv.candidate,
+              })
+            );
+          }
+        };
+
+        try {
+          await hostVoicePc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await flushIceCandidates(session, speakerConnId, hostVoicePc, true);
+          var voiceAnswer = await hostVoicePc.createAnswer();
+          await hostVoicePc.setLocalDescription(voiceAnswer);
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                type: 'viewer_audio_answer',
+                target_conn_id: speakerConnId,
+                sdp: voiceAnswer,
+              })
+            );
+          }
+        } catch (err) {
+          console.error('[AgroLiveMedia] viewer_audio_offer error:', err);
+        }
+      } else if (msg.type === 'viewer_mic_status' && session.role === 'host') {
+        var spkId = String(msg.from_conn_id || msg.from_user_id || '');
+        if (msg.enabled) {
+          session.activeBuyerSpeakers.add(spkId);
+        } else {
+          cleanupHostVoicePeer(session, spkId);
+        }
+        emitHostSpeakerCount(session);
+      } else if (msg.type === 'viewer_audio_answer' && session.role === 'audience') {
+        var hVoiceId = String(msg.from_conn_id || session.hostConnId || '');
+        var vVoicePc = session.voicePcs.get(hVoiceId) || session.voicePcs.get('host');
+        if (vVoicePc && vVoicePc.signalingState !== 'stable') {
+          try {
+            await vVoicePc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            await flushIceCandidates(session, hVoiceId, vVoicePc, true);
+          } catch (err) {
+            console.error('[AgroLiveMedia] viewer_audio_answer error:', err);
+          }
+        }
       } else if (msg.type === 'webrtc_offer' && session.role === 'audience') {
         var hostConnId = String(msg.from_conn_id || msg.from_user_id || '');
+        session.hostConnId = hostConnId;
         var prevPc = session.pcs.get(hostConnId);
         if (prevPc) {
           try {
@@ -772,13 +915,16 @@
         }
       } else if (msg.type === 'webrtc_ice' && msg.candidate) {
         var peerId = String(msg.from_conn_id || msg.from_user_id || '');
-        var targetPc = session.pcs.get(peerId);
+        var isVoiceIce = msg.channel === 'voice';
+        var pcMap = isVoiceIce ? session.voicePcs : session.pcs;
+        var qMap = isVoiceIce ? session.pendingVoiceIce : session.pendingIce;
+        var targetPc = pcMap.get(peerId) || (isVoiceIce ? pcMap.get('host') : null);
         if (targetPc && targetPc.remoteDescription) {
           targetPc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(function () {});
         } else {
-          var q = session.pendingIce.get(peerId) || [];
+          var q = qMap.get(peerId) || [];
           q.push(msg.candidate);
-          session.pendingIce.set(peerId, q);
+          qMap.set(peerId, q);
         }
       }
     };
@@ -802,6 +948,104 @@
     var session = getSession(role);
     if (session.wsUrl) {
       connectSocket(session, session.wsUrl);
+    }
+  }
+
+  async function setViewerMicEnabled(enabled) {
+    var session = viewerSession;
+    var wantOn = Boolean(enabled);
+    if (!wantOn) {
+      session.isViewerMicOn = false;
+      if (session.viewerMicStream) {
+        stopTracks(session.viewerMicStream);
+        session.viewerMicStream = null;
+      }
+      session.voicePcs.forEach(function (pc) {
+        try {
+          pc.close();
+        } catch (_) {}
+      });
+      session.voicePcs.clear();
+      session.pendingVoiceIce.clear();
+      if (session.ws && session.ws.readyState === WebSocket.OPEN) {
+        session.ws.send(JSON.stringify({ type: 'viewer_mic_status', enabled: false }));
+      }
+      emit(session, { event: 'viewer_mic', enabled: false, error: null });
+      return;
+    }
+
+    if (!isSecureContextSupported()) {
+      emit(session, {
+        event: 'viewer_mic',
+        enabled: false,
+        error: 'Microphone requires HTTPS.',
+      });
+      return;
+    }
+
+    if (!session.ws || session.ws.readyState !== WebSocket.OPEN) {
+      emit(session, {
+        event: 'viewer_mic',
+        enabled: false,
+        error: 'Wait until connected to the live stream before speaking.',
+      });
+      return;
+    }
+
+    try {
+      var micStream = await navigator.mediaDevices.getUserMedia({
+        video: false,
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+      if (session.viewerMicStream) {
+        stopTracks(session.viewerMicStream);
+      }
+      session.viewerMicStream = micStream;
+      session.isViewerMicOn = true;
+
+      var targetKey = session.hostConnId || 'host';
+      var oldPc = session.voicePcs.get(targetKey);
+      if (oldPc) {
+        try {
+          oldPc.close();
+        } catch (_) {}
+      }
+      var voicePc = new RTCPeerConnection(ICE_SERVERS);
+      session.voicePcs.set(targetKey, voicePc);
+      micStream.getAudioTracks().forEach(function (t) {
+        voicePc.addTrack(t, micStream);
+      });
+
+      voicePc.onicecandidate = function (iceEv) {
+        if (iceEv.candidate && session.ws && session.ws.readyState === WebSocket.OPEN) {
+          session.ws.send(
+            JSON.stringify({
+              type: 'webrtc_ice',
+              target_conn_id: session.hostConnId,
+              channel: 'voice',
+              candidate: iceEv.candidate,
+            })
+          );
+        }
+      };
+
+      var offer = await voicePc.createOffer();
+      await voicePc.setLocalDescription(offer);
+      session.ws.send(
+        JSON.stringify({
+          type: 'viewer_audio_offer',
+          sdp: offer,
+        })
+      );
+      session.ws.send(JSON.stringify({ type: 'viewer_mic_status', enabled: true }));
+      emit(session, { event: 'viewer_mic', enabled: true, error: null });
+    } catch (err) {
+      session.isViewerMicOn = false;
+      emit(session, {
+        event: 'viewer_mic',
+        enabled: false,
+        error: 'Could not access your microphone. Please allow Microphone permission.',
+      });
     }
   }
 
@@ -883,6 +1127,7 @@
     connectViewer: connectViewer,
     reconnect: reconnect,
     setViewerMuted: setViewerMuted,
+    setViewerMicEnabled: setViewerMicEnabled,
     stopSession: stopSession,
     disposeView: disposeView,
   };

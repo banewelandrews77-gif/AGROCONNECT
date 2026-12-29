@@ -50,6 +50,7 @@ class _LiveViewState extends State<LiveView> {
   String? _hostMediaError;
   String _hostConnectionState = 'idle'; // idle, connecting, connected, reconnecting, ended
   int _hostViewerCount = 0;
+  int _buyerSpeakerCount = 0;
 
   final _titleCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
@@ -98,6 +99,9 @@ class _LiveViewState extends State<LiveView> {
         if (ev.viewerCount != null) {
           setState(() => _hostViewerCount = ev.viewerCount!);
         }
+        break;
+      case 'buyer_speakers':
+        setState(() => _buyerSpeakerCount = ev.speakerCount ?? 0);
         break;
       case 'stream_ended':
         setState(() {
@@ -409,29 +413,66 @@ class _LiveViewState extends State<LiveView> {
                 Positioned(
                   top: 10,
                   left: 10,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isLive
-                          ? AppColors.rose600
-                          : Colors.black.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      isLive
-                          ? (_hostConnectionState == 'connected'
-                              ? 'LIVE • ${_hasVideoTrack && _isCamOn ? "VIDEO" : "VOICE"}'
-                              : _hostConnectionState.toUpperCase())
-                          : 'SELF PREVIEW',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isLive
+                              ? AppColors.rose600
+                              : Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isLive
+                              ? (_hostConnectionState == 'connected'
+                                  ? 'LIVE • ${_hasVideoTrack && _isCamOn ? "VIDEO" : "VOICE"}'
+                                  : _hostConnectionState.toUpperCase())
+                              : 'SELF PREVIEW',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (isLive && _buyerSpeakerCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.emerald600,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.mic_rounded,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$_buyerSpeakerCount speaking',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 Positioned(
@@ -1005,6 +1046,7 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
   bool _hasRemoteMedia = false;
   bool _isMuted = false;
   bool _autoplayBlocked = false;
+  bool _isViewerMicOn = false;
 
   @override
   void initState() {
@@ -1068,6 +1110,14 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
           _isMuted = ev.muted;
           _autoplayBlocked = ev.autoplayBlocked;
         });
+        break;
+      case 'viewer_mic':
+        setState(() => _isViewerMicOn = ev.enabled);
+        if (ev.error != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ev.error!)),
+          );
+        }
         break;
       case 'viewer_count':
         if (ev.viewerCount != null) {
@@ -1342,22 +1392,41 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
                 ),
               ),
             ),
-            if (widget.isAuthenticated && _hasRemoteMedia)
+            if (widget.isAuthenticated && _connState == 'connected')
               Positioned(
                 bottom: 10,
+                left: 10,
                 right: 10,
-                child: _MediaControlPill(
-                  icon: _isMuted || _autoplayBlocked
-                      ? Icons.volume_off_rounded
-                      : Icons.volume_up_rounded,
-                  label: _autoplayBlocked
-                      ? 'Tap for Sound'
-                      : _isMuted
-                          ? 'Unmute'
-                          : 'Sound On',
-                  active: !(_isMuted || _autoplayBlocked),
-                  highlight: _autoplayBlocked,
-                  onTap: () => engine?.setViewerMuted(!_isMuted),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    _MediaControlPill(
+                      icon: _isViewerMicOn
+                          ? Icons.mic_rounded
+                          : Icons.mic_off_rounded,
+                      label: _isViewerMicOn ? 'Speaking' : 'Speak',
+                      active: _isViewerMicOn,
+                      highlight: _isViewerMicOn,
+                      onTap: () =>
+                          engine?.setViewerMicEnabled(!_isViewerMicOn),
+                    ),
+                    if (_hasRemoteMedia)
+                      _MediaControlPill(
+                        icon: _isMuted || _autoplayBlocked
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_up_rounded,
+                        label: _autoplayBlocked
+                            ? 'Tap for Sound'
+                            : _isMuted
+                                ? 'Unmute'
+                                : 'Sound On',
+                        active: !(_isMuted || _autoplayBlocked),
+                        highlight: _autoplayBlocked,
+                        onTap: () => engine?.setViewerMuted(!_isMuted),
+                      ),
+                  ],
                 ),
               ),
           ],

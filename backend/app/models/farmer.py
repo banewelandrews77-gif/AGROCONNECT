@@ -9,8 +9,8 @@ class Farmer(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
     farm_name = Column(String(255), nullable=False)
-    phone = Column(String(50), nullable=True)
-    location = Column(String(255), nullable=False)
+    phone = Column(String(255), nullable=True)  # Fernet Encrypted
+    location = Column(String(500), nullable=False)  # Fernet Encrypted
     business_description = Column(Text, nullable=True)
     profile_image = Column(String(255), nullable=True)
     is_live_suspended = Column(Boolean, default=False, nullable=False)

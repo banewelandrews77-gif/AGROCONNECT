@@ -852,12 +852,51 @@ async def live_stream_websocket(
             elif msg_type == "webrtc_ice":
                 target_conn_id = data.get("target_conn_id")
                 if target_conn_id:
-                    await live_room_manager.send_to_conn(stream_id, str(target_conn_id), {
+                    ice_payload = {
                         "type": "webrtc_ice",
                         "from_conn_id": conn_id,
                         "from_user_id": user_id,
                         "candidate": data.get("candidate"),
+                    }
+                    if data.get("channel"):
+                        ice_payload["channel"] = str(data.get("channel"))
+                    await live_room_manager.send_to_conn(stream_id, str(target_conn_id), ice_payload)
+
+            elif msg_type == "viewer_audio_offer" and role == "audience":
+                host_entry = live_room_manager.get_host_entry(stream_id)
+                if host_entry and host_entry.get("ws"):
+                    try:
+                        await host_entry["ws"].send_json({
+                            "type": "viewer_audio_offer",
+                            "from_conn_id": conn_id,
+                            "from_user_id": user_id,
+                            "sdp": data.get("sdp"),
+                        })
+                    except Exception:
+                        pass
+
+            elif msg_type == "viewer_audio_answer" and role == "host":
+                target_conn_id = data.get("target_conn_id")
+                if target_conn_id:
+                    await live_room_manager.send_to_conn(stream_id, str(target_conn_id), {
+                        "type": "viewer_audio_answer",
+                        "from_conn_id": conn_id,
+                        "from_user_id": user_id,
+                        "sdp": data.get("sdp"),
                     })
+
+            elif msg_type == "viewer_mic_status" and role == "audience":
+                host_ws = live_room_manager.get_host_ws(stream_id)
+                if host_ws:
+                    try:
+                        await host_ws.send_json({
+                            "type": "viewer_mic_status",
+                            "from_conn_id": conn_id,
+                            "from_user_id": user_id,
+                            "enabled": bool(data.get("enabled")),
+                        })
+                    except Exception:
+                        pass
 
             elif msg_type == "host_media_status" and role == "host":
                 has_video = bool(data.get("has_video"))

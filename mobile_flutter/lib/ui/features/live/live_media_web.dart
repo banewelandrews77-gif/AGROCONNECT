@@ -22,6 +22,7 @@ extension type _AgroLiveMediaJS(JSObject _) implements JSObject {
   external void connectViewer(String wsUrl, String viewId);
   external void reconnect(String role);
   external void setViewerMuted(bool muted);
+  external JSPromise<JSAny?> setViewerMicEnabled(bool enabled);
   external void stopSession(String role, bool stopLocalMedia);
   external void disposeView(String viewId);
 }
@@ -112,6 +113,12 @@ class LiveMediaEngine {
 
   void setViewerMuted(bool muted) {
     _jsBridge?.setViewerMuted(muted);
+  }
+
+  Future<void> setViewerMicEnabled(bool enabled) async {
+    final bridge = _jsBridge;
+    if (bridge == null) return;
+    await bridge.setViewerMicEnabled(enabled).toDart;
   }
 
   void stop({bool stopLocalMedia = true}) {

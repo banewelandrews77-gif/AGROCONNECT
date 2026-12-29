@@ -42,6 +42,10 @@ if os.environ.get("TESTING") != "true":
             if "is_live_suspended" not in fcols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE farmers ADD COLUMN is_live_suspended BOOLEAN DEFAULT 0 NOT NULL"))
+            if engine.dialect.name == "postgresql":
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE farmers ALTER COLUMN phone TYPE VARCHAR(255)"))
+                    conn.execute(text("ALTER TABLE farmers ALTER COLUMN location TYPE VARCHAR(500)"))
     except Exception as e:
         print(f"Schema migration check warning: {e}")
 

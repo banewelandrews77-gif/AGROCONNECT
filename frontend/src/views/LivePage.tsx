@@ -86,6 +86,8 @@ export const LivePage: React.FC = () => {
   const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
   const [isViewerMuted, setIsViewerMuted] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [isViewerMicOn, setIsViewerMicOn] = useState(false);
+  const [buyerSpeakerCount, setBuyerSpeakerCount] = useState(0);
 
   // Farmer Studio Setup State
   const [title, setTitle] = useState('');
@@ -109,6 +111,11 @@ export const LivePage: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const voiceConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingVoiceIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const remoteAudioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const viewerMicStreamRef = useRef<MediaStream | null>(null);
+  const hostConnIdRef = useRef<string | null>(null);
   const commentsContainerRef = useRef<HTMLDivElement>(null);
   const prevCommentCountRef = useRef<number>(0);
   const deepLinkedStreamRef = useRef<number | null>(null);
@@ -137,6 +144,28 @@ export const LivePage: React.FC = () => {
     });
     peerConnectionsRef.current.clear();
     pendingIceRef.current.clear();
+    voiceConnectionsRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {}
+    });
+    voiceConnectionsRef.current.clear();
+    pendingVoiceIceRef.current.clear();
+    remoteAudioElsRef.current.forEach((el) => {
+      try {
+        el.pause();
+        el.srcObject = null;
+        el.remove();
+      } catch {}
+    });
+    remoteAudioElsRef.current.clear();
+    if (viewerMicStreamRef.current) {
+      viewerMicStreamRef.current.getTracks().forEach((t) => t.stop());
+      viewerMicStreamRef.current = null;
+    }
+    hostConnIdRef.current = null;
+    setIsViewerMicOn(false);
+    setBuyerSpeakerCount(0);
 
     if (localMediaRef.current) {
       localMediaRef.current.getTracks().forEach((track) => track.stop());
@@ -570,9 +599,102 @@ export const LivePage: React.FC = () => {
               );
             }
           } else if (msg.type === 'host_online' && creds.role === 'audience') {
+            if (msg.host_conn_id) hostConnIdRef.current = String(msg.host_conn_id);
             ws.send(JSON.stringify({ type: 'viewer_ready' }));
+          } else if (msg.type === 'viewer_audio_offer' && creds.role === 'host') {
+            const speakerConnId = String(msg.from_conn_id || msg.from_user_id);
+            const oldVoicePc = voiceConnectionsRef.current.get(speakerConnId);
+            if (oldVoicePc) oldVoicePc.close();
+            pendingVoiceIceRef.current.delete(speakerConnId);
+
+            const voicePc = new RTCPeerConnection(ICE_SERVERS);
+            voiceConnectionsRef.current.set(speakerConnId, voicePc);
+
+            voicePc.ontrack = (ev) => {
+              if (ev.track.kind !== 'audio') return;
+              const prevEl = remoteAudioElsRef.current.get(speakerConnId);
+              if (prevEl) {
+                prevEl.pause();
+                prevEl.srcObject = null;
+                prevEl.remove();
+              }
+              const audioEl = document.createElement('audio');
+              audioEl.autoplay = true;
+              audioEl.muted = false;
+              audioEl.setAttribute('playsinline', 'true');
+              audioEl.style.display = 'none';
+              audioEl.srcObject = new MediaStream([ev.track]);
+              document.body.appendChild(audioEl);
+              remoteAudioElsRef.current.set(speakerConnId, audioEl);
+              audioEl.play().catch(() => {});
+              setBuyerSpeakerCount(remoteAudioElsRef.current.size);
+            };
+
+            voicePc.onicecandidate = (ev) => {
+              if (ev.candidate && ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    type: 'webrtc_ice',
+                    target_conn_id: speakerConnId,
+                    channel: 'voice',
+                    candidate: ev.candidate
+                  })
+                );
+              }
+            };
+
+            await voicePc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            const queuedVoice = pendingVoiceIceRef.current.get(speakerConnId) || [];
+            pendingVoiceIceRef.current.delete(speakerConnId);
+            for (const cand of queuedVoice) {
+              try {
+                await voicePc.addIceCandidate(new RTCIceCandidate(cand));
+              } catch {}
+            }
+            const voiceAnswer = await voicePc.createAnswer();
+            await voicePc.setLocalDescription(voiceAnswer);
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: 'viewer_audio_answer',
+                  target_conn_id: speakerConnId,
+                  sdp: voiceAnswer
+                })
+              );
+            }
+          } else if (msg.type === 'viewer_mic_status' && creds.role === 'host') {
+            const spkId = String(msg.from_conn_id || msg.from_user_id);
+            if (!msg.enabled) {
+              const vpc = voiceConnectionsRef.current.get(spkId);
+              if (vpc) {
+                vpc.close();
+                voiceConnectionsRef.current.delete(spkId);
+              }
+              const aEl = remoteAudioElsRef.current.get(spkId);
+              if (aEl) {
+                aEl.pause();
+                aEl.srcObject = null;
+                aEl.remove();
+                remoteAudioElsRef.current.delete(spkId);
+              }
+              setBuyerSpeakerCount(remoteAudioElsRef.current.size);
+            }
+          } else if (msg.type === 'viewer_audio_answer' && creds.role === 'audience') {
+            const hostId = String(msg.from_conn_id || hostConnIdRef.current || 'host');
+            const vpc = voiceConnectionsRef.current.get(hostId) || voiceConnectionsRef.current.get('host');
+            if (vpc && vpc.signalingState !== 'stable') {
+              await vpc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+              const queuedVoice = pendingVoiceIceRef.current.get(hostId) || [];
+              pendingVoiceIceRef.current.delete(hostId);
+              for (const cand of queuedVoice) {
+                try {
+                  await vpc.addIceCandidate(new RTCIceCandidate(cand));
+                } catch {}
+              }
+            }
           } else if (msg.type === 'webrtc_offer' && creds.role === 'audience') {
             const hostConnId = String(msg.from_conn_id || msg.from_user_id);
+            hostConnIdRef.current = hostConnId;
             const existingPc = peerConnectionsRef.current.get(hostConnId);
             if (existingPc) existingPc.close();
 
@@ -648,15 +770,28 @@ export const LivePage: React.FC = () => {
             }
           } else if (msg.type === 'webrtc_ice' && msg.candidate) {
             const peerConnId = String(msg.from_conn_id || msg.from_user_id);
-            const pc = peerConnectionsRef.current.get(peerConnId);
-            if (pc && pc.remoteDescription) {
-              try {
-                await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-              } catch {}
+            if (msg.channel === 'voice') {
+              const vpc = voiceConnectionsRef.current.get(peerConnId) || voiceConnectionsRef.current.get('host');
+              if (vpc && vpc.remoteDescription) {
+                try {
+                  await vpc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+                } catch {}
+              } else {
+                const queue = pendingVoiceIceRef.current.get(peerConnId) || [];
+                queue.push(msg.candidate);
+                pendingVoiceIceRef.current.set(peerConnId, queue);
+              }
             } else {
-              const queue = pendingIceRef.current.get(peerConnId) || [];
-              queue.push(msg.candidate);
-              pendingIceRef.current.set(peerConnId, queue);
+              const pc = peerConnectionsRef.current.get(peerConnId);
+              if (pc && pc.remoteDescription) {
+                try {
+                  await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+                } catch {}
+              } else {
+                const queue = pendingIceRef.current.get(peerConnId) || [];
+                queue.push(msg.candidate);
+                pendingIceRef.current.set(peerConnId, queue);
+              }
             }
           }
         } catch (err) {
@@ -1675,6 +1810,61 @@ export const LivePage: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1.5 pointer-events-auto">
+                    {user && connectionState === 'connected' && (
+                      <button
+                        onClick={async () => {
+                          const ws = wsRef.current;
+                          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+                          if (isViewerMicOn) {
+                            viewerMicStreamRef.current?.getTracks().forEach((t) => t.stop());
+                            viewerMicStreamRef.current = null;
+                            voiceConnectionsRef.current.forEach((pc) => pc.close());
+                            voiceConnectionsRef.current.clear();
+                            ws.send(JSON.stringify({ type: 'viewer_mic_status', enabled: false }));
+                            setIsViewerMicOn(false);
+                            return;
+                          }
+                          try {
+                            const mic = await navigator.mediaDevices.getUserMedia({
+                              video: false,
+                              audio: { echoCancellation: true, noiseSuppression: true }
+                            });
+                            viewerMicStreamRef.current = mic;
+                            const targetKey = hostConnIdRef.current || 'host';
+                            const vpc = new RTCPeerConnection(ICE_SERVERS);
+                            voiceConnectionsRef.current.set(targetKey, vpc);
+                            mic.getAudioTracks().forEach((t) => vpc.addTrack(t, mic));
+                            vpc.onicecandidate = (ev) => {
+                              if (ev.candidate && ws.readyState === WebSocket.OPEN) {
+                                ws.send(JSON.stringify({
+                                  type: 'webrtc_ice',
+                                  target_conn_id: hostConnIdRef.current,
+                                  channel: 'voice',
+                                  candidate: ev.candidate
+                                }));
+                              }
+                            };
+                            const offer = await vpc.createOffer();
+                            await vpc.setLocalDescription(offer);
+                            ws.send(JSON.stringify({ type: 'viewer_audio_offer', sdp: offer }));
+                            ws.send(JSON.stringify({ type: 'viewer_mic_status', enabled: true }));
+                            setIsViewerMicOn(true);
+                            toast.success('Your microphone is live — the farmer can hear you now.');
+                          } catch {
+                            toast.error('Could not access microphone. Please allow Microphone permission.');
+                          }
+                        }}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 cursor-pointer transition-colors ${
+                          isViewerMicOn
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-900/80 hover:bg-emerald-700 text-white'
+                        }`}
+                        title={isViewerMicOn ? 'Mute Your Mic' : 'Speak to Farmer'}
+                      >
+                        {isViewerMicOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5 text-emerald-300" />}
+                        <span>{isViewerMicOn ? 'Speaking' : 'Speak'}</span>
+                      </button>
+                    )}
                     {hasRemoteMedia && (
                       <button
                         onClick={toggleViewerMute}

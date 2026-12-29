@@ -33,6 +33,8 @@ class LiveMediaEvent {
     this.muted = false,
     this.autoplayBlocked = false,
     this.viewerCount,
+    this.speakerCount,
+    this.enabled = false,
     this.comment,
     this.commentId,
     this.status,
@@ -54,6 +56,8 @@ class LiveMediaEvent {
   final bool muted;
   final bool autoplayBlocked;
   final int? viewerCount;
+  final int? speakerCount;
+  final bool enabled;
   final LiveComment? comment;
   final int? commentId;
   final String? status;
@@ -86,6 +90,8 @@ class LiveMediaEvent {
       muted: map['muted'] == true,
       autoplayBlocked: map['autoplayBlocked'] == true,
       viewerCount: (map['viewerCount'] as num?)?.toInt(),
+      speakerCount: (map['speakerCount'] as num?)?.toInt(),
+      enabled: map['enabled'] == true,
       comment: parsedComment,
       commentId: (map['commentId'] as num?)?.toInt(),
       status: map['status'] as String?,
