@@ -762,8 +762,48 @@ def report_stream_or_comment(
     )
 
 
-# In-memory cache for short-lived Cloudflare Realtime TURN credentials
+# In-memory cache for short-lived TURN credentials (Turnix / Cloudflare)
 _cf_turn_cache: Dict[str, object] = {"expires_at": 0.0, "servers": []}
+_turnix_cache: Dict[str, object] = {"expires_at": 0.0, "servers": []}
+
+
+def _fetch_turnix_turn_servers() -> List[Dict[str, object]]:
+    api_token = (os.getenv("TURNIX_API_TOKEN") or "").strip()
+    if not api_token:
+        return []
+
+    now = time.time()
+    cached_servers = _turnix_cache.get("servers")
+    cached_exp = float(_turnix_cache.get("expires_at") or 0.0)
+    if cached_servers and now < cached_exp:
+        return list(cached_servers)  # type: ignore[arg-type]
+
+    url = "https://turnix.io/api/v1/credentials/ice"
+    body = b"ttl=3600"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        ice_servers = payload.get("iceServers") or payload.get("ice_servers")
+        if isinstance(ice_servers, dict):
+            ice_servers = [ice_servers]
+        if isinstance(ice_servers, list) and ice_servers:
+            # Cache for 30 minutes (credentials have 1h TTL)
+            _turnix_cache["servers"] = ice_servers
+            _turnix_cache["expires_at"] = now + 1800
+            return ice_servers
+    except Exception as exc:
+        print(f"Turnix TURN credential fetch warning: {exc}")
+    return []
 
 
 def _fetch_cloudflare_turn_servers() -> List[Dict[str, object]]:
@@ -809,8 +849,9 @@ def get_ice_servers():
     """
     Returns STUN/TURN ICE server configuration for WebRTC live streaming.
     Supports:
-      1) Cloudflare Realtime TURN via CF_TURN_KEY_ID + CF_TURN_KEY_API_TOKEN (recommended free tier)
-      2) Static TURN via TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL
+      1) Turnix.io TURN via TURNIX_API_TOKEN (free tier, no credit card)
+      2) Cloudflare Realtime TURN via CF_TURN_KEY_ID + CF_TURN_KEY_API_TOKEN
+      3) Static TURN via TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL
     """
     servers: List[Dict[str, object]] = [
         {"urls": "stun:stun.l.google.com:19302"},
@@ -820,26 +861,32 @@ def get_ice_servers():
     has_turn = False
     provider = "stun"
 
-    cf_servers = _fetch_cloudflare_turn_servers()
-    if cf_servers:
-        servers.extend(cf_servers)
+    turnix_servers = _fetch_turnix_turn_servers()
+    if turnix_servers:
+        servers.extend(turnix_servers)
         has_turn = True
-        provider = "cloudflare_turn"
+        provider = "turnix"
     else:
-        turn_urls_raw = (os.getenv("TURN_URLS") or "").strip()
-        turn_username = (os.getenv("TURN_USERNAME") or "").strip()
-        turn_credential = (os.getenv("TURN_CREDENTIAL") or "").strip()
-        if turn_urls_raw:
-            urls = [u.strip() for u in turn_urls_raw.split(",") if u.strip()]
-            if urls:
-                entry: Dict[str, object] = {"urls": urls if len(urls) > 1 else urls[0]}
-                if turn_username:
-                    entry["username"] = turn_username
-                if turn_credential:
-                    entry["credential"] = turn_credential
-                servers.append(entry)
-                has_turn = True
-                provider = "static_turn"
+        cf_servers = _fetch_cloudflare_turn_servers()
+        if cf_servers:
+            servers.extend(cf_servers)
+            has_turn = True
+            provider = "cloudflare_turn"
+        else:
+            turn_urls_raw = (os.getenv("TURN_URLS") or "").strip()
+            turn_username = (os.getenv("TURN_USERNAME") or "").strip()
+            turn_credential = (os.getenv("TURN_CREDENTIAL") or "").strip()
+            if turn_urls_raw:
+                urls = [u.strip() for u in turn_urls_raw.split(",") if u.strip()]
+                if urls:
+                    entry: Dict[str, object] = {"urls": urls if len(urls) > 1 else urls[0]}
+                    if turn_username:
+                        entry["username"] = turn_username
+                    if turn_credential:
+                        entry["credential"] = turn_credential
+                    servers.append(entry)
+                    has_turn = True
+                    provider = "static_turn"
 
     return {"iceServers": servers, "has_turn": has_turn, "provider": provider}
 

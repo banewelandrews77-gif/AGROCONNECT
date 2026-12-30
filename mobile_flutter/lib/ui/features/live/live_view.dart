@@ -1290,9 +1290,11 @@ class _LiveStreamSheetState extends State<_LiveStreamSheet> {
     }
 
     final engine = _viewerEngine;
+    final iceConnected = _rtcState == 'connected' || _rtcState == 'completed';
     final showVideoOverlay = !widget.isAuthenticated ||
         !_hasRemoteMedia ||
         !_hostHasVideo ||
+        !iceConnected ||
         _connState != 'connected';
 
     String statusLabel;
